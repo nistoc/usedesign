@@ -128,7 +128,7 @@ export function readDocument(path: string): Card | null {
 const CONFIG_KEYS = new Set([
   "usedesign_config", "checks", "cards", "inventory", "test_report", "code_root",
   "evidence_horizon_days", "exclude", "forms", "form_inventory", "storage_inventory",
-  "uncontracted_screens", "calls_mismatch",
+  "uncontracted_screens", "calls_mismatch", "no_screen",
 ]);
 
 /**
@@ -139,7 +139,7 @@ const CONFIG_KEYS = new Set([
  */
 const isInteger = (value: unknown): boolean => Number.isInteger(value);
 const CONFIG_TYPES: [string, string, (value: unknown) => boolean][] = [
-  ["checks", "a list of check numbers, 1 to 5", (v) => Array.isArray(v) && v.length > 0 && v.every((n) => isInteger(n) && n >= 1 && n <= 5)],
+  ["checks", "a list of check numbers, 1 to 6", (v) => Array.isArray(v) && v.length > 0 && v.every((n) => isInteger(n) && n >= 1 && n <= 6)],
   ["cards", "a list of strings", (v) => Array.isArray(v) && v.every((s) => typeof s === "string")],
   ["forms", "a list of strings", (v) => Array.isArray(v) && v.every((s) => typeof s === "string")],
   ["inventory", "a string", (v) => typeof v === "string"],
@@ -156,6 +156,12 @@ const CONFIG_TYPES: [string, string, (value: unknown) => boolean][] = [
     (v) =>
       Array.isArray(v) &&
       v.every((rule) => isMap(rule) && typeof rule["path"] === "string" && (rule["method"] == null || typeof rule["method"] === "string")),
+  ],
+  // The reason is what a rule records, so a rule without one is refused here (round 37).
+  [
+    "no_screen",
+    "a list of rules, each a map with `operation` and `reason`, both text and not empty",
+    (v) => Array.isArray(v) && v.every((rule) => isMap(rule) && !!text(rule["operation"]) && !!text(rule["reason"])),
   ],
 ];
 

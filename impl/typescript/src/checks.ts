@@ -1,5 +1,5 @@
 /**
- * The five checks. Each one has the same shape: the repository states a fact in a format it
+ * The six checks. Each one has the same shape: the repository states a fact in a format it
  * already produces, and usedesign compares that statement with the cards. Nothing here parses a
  * framework, reads source code, or guesses.
  *
@@ -8,6 +8,7 @@
  *   3. no inflated maturity             design/maturity-evidence.md
  *   4. no imagined storage              SPEC §7.4
  *   5. the form matches its contract    SPEC §7.5
+ *   6. a screen or a reason             SPEC §7.7
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -16,9 +17,15 @@ import {
   Card, Config, Finding, expandGlobs, globMatches, isDirectory, isMap, list, loadCardFiles, map, maps, readDocument, refuseTwins, text,
   texts, whyUnreadable,
 } from "./core.js";
-import { screenOfCard } from "./validate.js";
+import { CallGroup, callGroups, chainOf, inStates, screenOfCard, unprovenSteps } from "./validate.js";
 
-const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+/**
+ * Round 37: `IPC` is the method of a command — what a window calls in the process beside it, in a
+ * desktop application with no HTTP. The inventory lists it as `{method: IPC, path: <its name>}`, a
+ * card declares it as `{transport: ipc, command: <its name>}`, and check 1 holds the two against each
+ * other by the rules it has for routes.
+ */
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "IPC"];
 
 /**
  * Parameter syntaxes seen in the wild: {name} · :name · <name> · <converter:name>
@@ -60,9 +67,15 @@ function loadDeclared(config: Config, base: string): { declared: Map<string, str
   for (const [cardId, fm] of cards) {
     maturityById.set(cardId, text(fm["maturity"]) ?? "");
     for (const [name, iface] of Object.entries<any>(map(fm["interfaces"]))) {
-      if (!isMap(iface) || iface["transport"] !== "http_rest") continue;
-      const method = text(iface["method"]);
-      const path = text(iface["path"]);
+      if (!isMap(iface)) continue;
+      const command = iface["transport"] === "ipc";
+      if (!command && iface["transport"] !== "http_rest") continue;
+      const method = command ? "IPC" : text(iface["method"]);
+      const path = text(iface[command ? "command" : "path"]);
+      if (command && !path) {
+        findings.push(new Finding("incomplete_ipc_interface", `${cardId}: interface \`${name}\` declares ipc without a command`));
+        continue;
+      }
       if (!method || !path) {
         findings.push(
           new Finding("incomplete_rest_interface", `${cardId}: interface \`${name}\` declares http_rest without method or path`),
@@ -218,6 +231,8 @@ export function checkRoutes(config: Config, base: string): CheckResult {
     }
   }
 
+  const servedCommands = routes.filter((entry) => String(entry.method) === "IPC").length;
+  const declaredCommands = [...declared.keys()].filter((key) => key.startsWith("IPC ")).length;
   const hiddenPerRule: Record<string, number> = {};
   for (const [index, count] of [...hidden.entries()].sort((a, b) => a[0] - b[0])) {
     hiddenPerRule[String((config.exclude ?? [])[index]?.path)] = count;
@@ -227,9 +242,11 @@ export function checkRoutes(config: Config, base: string): CheckResult {
     findings,
     summary: {
       produced_by: producedBy,
-      served: routes.length,
+      served: routes.length - servedCommands,
+      served_commands: servedCommands,
       excluded: [...hidden.values()].reduce((a, b) => a + b, 0),
-      declared: declared.size,
+      declared: declared.size - declaredCommands,
+      declared_commands: declaredCommands,
       designed_ahead: designedAhead,
       hidden_per_rule: hiddenPerRule,
     },
@@ -440,6 +457,7 @@ export function checkCoverage(config: Config, base: string): CheckResult {
       if (kind === "unwritten" || kind === "harness" || kind === "unreachable") gapKinds[kind] += 1;
     }
 
+    const untested: string[] = [];
     for (const step of steps) {
       if (gaps.has(step)) continue;
       if ((byStep.get(step) ?? []).length > 0) {
@@ -454,11 +472,11 @@ export function checkCoverage(config: Config, base: string): CheckResult {
       unproven += 1;
       // A step whose only tests failed or vanished is already reported above, and so is an
       // inherited step a variant finding already explains; saying it twice trains people to skim.
-      if (!byStep.has(step) && !explained.has(step)) {
-        findings.push(
-          new Finding("step_unproven", `${cardId}: step \`${step}\` has no test and no declared gap`, haveReport ? "error" : "warning"),
-        );
-      }
+      if (!byStep.has(step) && !explained.has(step)) untested.push(step);
+    }
+    // One finding for the card, its steps named in it (round 37), as in `validate`.
+    if (untested.length > 0) {
+      findings.push(new Finding("step_unproven", `${cardId}: ${unprovenSteps(untested)}`, haveReport ? "error" : "warning"));
     }
   }
 
@@ -885,6 +903,8 @@ function fieldOutOfState(
  * twice over: for a rendered screen, where the conflict is an error, and for a contract designed
  * ahead of its screen, where it is a warning (a new check over existing fields, §8). The two paths
  * never meet, so no finding is reported twice.
+ *
+ * Round 37: `calls` written by state is judged once per distinct chain, against the states that run it.
  */
 function judgeCalls(
   contractId: string,
@@ -897,20 +917,32 @@ function judgeCalls(
   findings: Finding[],
   conflict: "error" | "warning",
 ): void {
+  for (const group of callGroups(control?.calls)) {
+    judgeChain(contractId, screen, name, control, group, group.states ?? shownWhen, dataOf, cardById, findings, conflict);
+  }
+}
+
+function judgeChain(
+  contractId: string,
+  screen: string,
+  name: string,
+  control: any,
+  group: CallGroup,
+  shownWhen: string[] | undefined,
+  dataOf: (state: string) => string,
+  cardById: Map<string, Card>,
+  findings: Finding[],
+  conflict: "error" | "warning",
+): void {
   // The measured rule. Only bites when the card exists and moves lifecycle state. A chain
   // (round 27: `calls` as a list, in call order) is judged by its FIRST operation — the chain
   // departs from where that one does; every later step departs from whatever the step before
   // it left, which no screen state shows. Each operation of the chain must still have a card.
-  const rawCalls = control?.calls;
-  const chain: string[] =
-    typeof rawCalls === "string" && rawCalls
-      ? [rawCalls]
-      : Array.isArray(rawCalls)
-        ? rawCalls.filter((entry: unknown) => typeof entry === "string" && entry).map(String)
-        : [];
+  const { chain } = group;
+  const at = inStates(group);
   for (const [step, later] of chain.entries()) {
     if (step > 0 && !cardById.has(later)) {
-      findings.push(new Finding("form_calls_undescribed", `${contractId}: control \`${name}\` calls \`${later}\` (step ${step + 1} of ${chain.length}), which no card describes`, "warning"));
+      findings.push(new Finding("form_calls_undescribed", `${contractId}: control \`${name}\` calls \`${later}\` (step ${step + 1} of ${chain.length})${at}, which no card describes`, "warning"));
     }
   }
   // Round 31: every card the chain has describes this screen and names this control, if it
@@ -921,7 +953,7 @@ function judgeCalls(
     for (const [step, op] of chain.entries()) {
       const card = cardById.get(op);
       const found = card ? screenOfCard(card, op, screen, literal) : null;
-      const where = chain.length > 1 ? ` (step ${step + 1} of ${chain.length})` : "";
+      const where = (chain.length > 1 ? ` (step ${step + 1} of ${chain.length})` : "") + at;
       if (found) findings.push(new Finding(found.code, `${contractId}: control \`${literal}\` calls \`${op}\`${where}: ${found.reason}`, "warning"));
     }
   }
@@ -930,7 +962,7 @@ function judgeCalls(
   const calls = chain.length > 1 ? `\`${chain[0]}\` (first of \`${chain.join(" → ")}\`)` : `\`${chain[0]}\``;
   const card = cardById.get(chain[0]!);
   if (!card) {
-    findings.push(new Finding("form_calls_undescribed", `${contractId}: control \`${name}\` calls ${calls}, which no card describes`, "warning"));
+    findings.push(new Finding("form_calls_undescribed", `${contractId}: control \`${name}\` calls ${calls}${at}, which no card describes`, "warning"));
     return;
   }
   if (!shownWhen) return;
@@ -996,6 +1028,9 @@ function isRead(card: Card): boolean {
  * An operation sent that no card describes cannot be told a read from a write: it is named on its
  * own and left out. A warning, as every new check over a field 1.x already had (§8). Returns
  * whether any state recorded the control.
+ *
+ * Round 37: with `calls` written by state, each state is compared with its own entry; a state the map
+ * does not name makes no claim — the control has no business there, which `control_out_of_state` says.
  */
 function judgeRecordedCalls(
   contractId: string,
@@ -1010,16 +1045,12 @@ function judgeRecordedCalls(
   severity: "warning" | "error",
 ): boolean {
   const raw = control?.calls;
-  const stated: string[] =
-    typeof raw === "string" && raw
-      ? [raw]
-      : Array.isArray(raw)
-        ? raw.filter((entry: unknown) => typeof entry === "string" && entry).map(String)
-        : [];
   let compared = false;
   for (const [state, rendered] of states) {
     const recorded = rendered.calls?.get(name);
     if (recorded === undefined) continue;
+    if (isMap(raw) && !Object.prototype.hasOwnProperty.call(raw, state)) continue;
+    const stated = chainOf(isMap(raw) ? raw[state] : raw);
     compared = true;
     const sent: string[] = [];
     const unknown: string[] = [];
@@ -1063,6 +1094,31 @@ function statesOf(value: unknown): string[] | undefined {
 function floorOf(line: Record<string, any>): number {
   return Number.isInteger(line["at_least"]) ? Number(line["at_least"]) : 1;
 }
+
+/**
+ * A state a line names and the inventory never rendered. Up to 1.12 a line with `at_least: 0` was
+ * told it «is required» there, an error, though it requires nothing anywhere (round 37): 20 of the 73
+ * findings of a desktop application's first run. Such a state is still named — a name misspelt reads
+ * the same — as a warning, and in words that are true of it.
+ */
+function stateMissing(contractId: string, what: string, atLeast: number, state: string): Finding {
+  return atLeast > 0
+    ? new Finding("form_state_missing", `${contractId}: ${what} is required in state \`${state}\`, which the inventory never rendered`)
+    : new Finding("form_state_missing", `${contractId}: ${what} may be shown in state \`${state}\` (\`at_least: 0\`), which the inventory never rendered — nothing was compared there`, "warning");
+}
+
+/** One anchor with `at_least: 0` that no state rendered (round 37): a name misspelt would read the same.
+ * Said only when one of the line's states was rendered; the rest is `form_state_missing`. */
+function neverRendered(contractId: string, what: string): Finding {
+  return new Finding("optional_never_rendered", `${contractId}: ${what} may be absent (\`at_least: 0\`) and appears in no state at all — the inventory says nothing for it`, "warning");
+}
+
+/** Findings about what the inventory never rendered, and about what it rendered otherwise (round 37): counted apart. */
+const UNRENDERED = new Set(["form_state_missing", "form_screen_missing"]);
+const DIFFERING = new Set([
+  "element_missing", "control_missing", "field_out_of_state", "control_out_of_state", "removed_control_present",
+  "group_missing", "member_out_of_group", "form_calls_mismatch",
+]);
 
 export function checkForm(config: Config, base: string): CheckResult {
   const findings: Finding[] = [];
@@ -1222,7 +1278,7 @@ export function checkForm(config: Config, base: string): CheckResult {
         for (const state of when ?? everyState) {
           const rendered = states.get(state);
           if (!rendered) {
-            findings.push(new Finding("form_state_missing", `${contractId}: \`${pattern}\` is required in state \`${state}\`, which the inventory never rendered`));
+            findings.push(stateMissing(contractId, `\`${pattern}\``, atLeast, state));
           } else {
             const count = countOf(regex, rendered.fields);
             if (count < atLeast) {
@@ -1236,14 +1292,18 @@ export function checkForm(config: Config, base: string): CheckResult {
         continue;
       }
       const field = text(entry["field"]) ?? "";
+      const atLeast = floorOf(entry);
       mine.fields.add(field);
       for (const state of when ?? everyState) {
         const rendered = states.get(state);
         if (!rendered) {
-          findings.push(new Finding("form_state_missing", `${contractId}: \`${field}\` is required in state \`${state}\`, which the inventory never rendered`));
-        } else if (!rendered.fields.has(field)) {
+          findings.push(stateMissing(contractId, `\`${field}\``, atLeast, state));
+        } else if (atLeast > 0 && !rendered.fields.has(field)) {
           findings.push(new Finding("element_missing", `${contractId}: \`${field}\` must be shown in state \`${state}\` and is not`));
         }
+      }
+      if (atLeast === 0 && (when ?? everyState).some((state) => states.has(state)) && ![...states.values()].some((rendered) => rendered.fields.has(field))) {
+        findings.push(neverRendered(contractId, `\`${field}\``));
       }
       fieldOutOfState(contractId, field, when, states, (rendered) => rendered.fields.has(field), findings);
     }
@@ -1257,15 +1317,16 @@ export function checkForm(config: Config, base: string): CheckResult {
       else mine.controls.add(name);
       const shownWhen = statesOf(control["shown_when"]);
       // For a literal both questions are "is it there"; for a family they differ: enough
-      // members for the floor, versus any member at all (which is what leaks out of state).
-      const enough = (rendered: RenderedState) => (regex ? countOf(regex, rendered.controls) >= atLeast : rendered.controls.has(name));
+      // members for the floor, versus any member at all (which is what leaks out of state). A
+      // literal with `at_least: 0` asks for nothing (round 37).
+      const enough = (rendered: RenderedState) => (regex ? countOf(regex, rendered.controls) >= atLeast : atLeast === 0 || rendered.controls.has(name));
       const anyOf = (rendered: RenderedState) => (regex ? countOf(regex, rendered.controls) > 0 : rendered.controls.has(name));
 
       if (shownWhen) {
         for (const state of shownWhen) {
           const rendered = states.get(state);
           if (!rendered) {
-            findings.push(new Finding("form_state_missing", `${contractId}: control \`${name}\` is required in state \`${state}\`, which the inventory never rendered`));
+            findings.push(stateMissing(contractId, `control \`${name}\``, atLeast, state));
           } else if (!enough(rendered)) {
             findings.push(
               new Finding(
@@ -1288,6 +1349,9 @@ export function checkForm(config: Config, base: string): CheckResult {
         // Rule-based availability: presence somewhere is all the inventory can prove.
         findings.push(new Finding("control_missing", `${contractId}: control \`${name}\` appears in no state at all`));
       }
+      if (!regex && atLeast === 0 && (shownWhen ?? everyState).some((state) => states.has(state)) && ![...states.values()].some(anyOf)) {
+        findings.push(neverRendered(contractId, `control \`${name}\``));
+      }
 
       judgeCalls(contractId, screen, name, control, shownWhen, dataOf, cardById, findings, "error");
 
@@ -1298,10 +1362,7 @@ export function checkForm(config: Config, base: string): CheckResult {
         // Round 34: `calls: null` is a claim too and is compared, so it stays in M; the controls
         // whose `calls` names an operation are counted apart, so that "4 of 265" does not read as
         // 261 unpressed buttons that send a request.
-        const raw = control.calls;
-        const named =
-          (typeof raw === "string" && raw !== "") ||
-          (Array.isArray(raw) && raw.some((entry: unknown) => typeof entry === "string" && entry !== ""));
+        const named = callGroups(control.calls).some((group) => group.chain.length > 0);
         callsStated += 1;
         if (named) callsNamedStated += 1;
         if (cardById.size > 0 && judgeRecordedCalls(contractId, name, control, states, cardById, findings, callsSeverity)) {
@@ -1414,9 +1475,58 @@ export function checkForm(config: Config, base: string): CheckResult {
       calls_named_stated: callsNamedStated,
       calls_named_compared: callsNamedCompared,
       calls_comparable: cardById.size > 0,
+      unrendered: findings.filter((finding) => UNRENDERED.has(finding.code)).length,
+      differing: findings.filter((finding) => DIFFERING.has(finding.code)).length,
       produced_by: data.produced_by ?? "",
     },
   };
+}
+
+// ── check 6 — a screen or a reason ────────────────────────────────────────────────────────────
+//
+// Round 37. A card that describes no screen is held to nothing on the screen's side (§7.5): its
+// author may not have reached the screen, or a person may never press it. The two read alike, and a
+// list of operations nobody can reach was kept by a script of its own beside a catalogue of 114
+// cards — 65 with a screen, 34 called for a user by another service, 15 with nothing said.
+// The config says why an operation has no screen, by rule, as `exclude` says why a route is no
+// operation; what no rule covers is named, a warning each. Opt-in, by the key or by `checks:`.
+
+/** Whether a card describes a screen: one `ui` interface or more (§7.5). */
+function describesScreen(card: Card): boolean {
+  return Object.values(map(card["interfaces"])).some((iface) => map(iface)["transport"] === "ui");
+}
+
+export function checkScreens(config: Config, base: string): CheckResult {
+  const { cards, findings } = loadCardFiles(config, base);
+  const rules = ((config as any).no_screen ?? []) as { operation: string; reason: string }[];
+  const used = new Set<number>();
+  let described = 0;
+  let explained = 0;
+  for (const [cardId, fm] of cards) {
+    if (describesScreen(fm)) {
+      described += 1;
+      continue;
+    }
+    const rule = rules.findIndex((entry) => globMatches(cardId, entry.operation));
+    if (rule !== -1) {
+      used.add(rule);
+      explained += 1;
+      continue;
+    }
+    findings.push(
+      new Finding("operation_without_screen", `${cardId}: describes no screen, and no \`no_screen\` rule says why — name the screen that calls it, or the reason there is none`, "warning"),
+    );
+  }
+  // A rule that explains nothing is dead, as an exclusion that hides nothing is; with no cards at
+  // all every rule is, and the run has already said so.
+  if (cards.length > 0) {
+    for (const [index, rule] of rules.entries()) {
+      if (!used.has(index)) {
+        findings.push(new Finding("dead_no_screen", `\`${rule.operation}\` explains no operation without a screen — remove it or fix the pattern`, "warning"));
+      }
+    }
+  }
+  return { findings, summary: { cards: cards.length, described, explained, unexplained: cards.length - described - explained } };
 }
 
 export const CHECKS: Record<number, (config: Config, base: string) => CheckResult> = {
@@ -1425,4 +1535,5 @@ export const CHECKS: Record<number, (config: Config, base: string) => CheckResul
   3: checkMaturity,
   4: checkStorage,
   5: checkForm,
+  6: checkScreens,
 };

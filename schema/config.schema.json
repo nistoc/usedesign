@@ -11,7 +11,7 @@
     "checks": {
       "type": "array",
       "minItems": 1,
-      "items": { "type": "integer", "minimum": 1, "maximum": 5 },
+      "items": { "type": "integer", "minimum": 1, "maximum": 6 },
       "description": "Which checks apply to THIS repository (SPEC §7.6). A frontend declares [5]; within the declared scope 'cannot run' still means 'not passed'. This key was honoured by the CLI but absent here — a typo silently dropped the scoping (issue #4); the CLI now refuses unknown keys."
     },
     "cards": {
@@ -41,6 +41,27 @@
       "enum": ["warning", "error"],
       "default": "warning",
       "description": "Check 5: how a control whose press sent other operations than its contract's `calls`, or in another order, is reported (form_calls_mismatch). A new check over a field 1.x already had, so the default is a warning; `error` is for a repository that has decided a control must send what its contract says. An operation no card describes (form_recorded_call_undescribed) stays a warning."
+    },
+    "no_screen": {
+      "type": "array",
+      "description": "Check 6 (SPEC §7.7, round 37): why an operation has no screen, by rule. Writing the key, even as [], turns the check on. An operation whose card describes no screen and that no rule covers is operation_without_screen, a warning.",
+      "items": {
+        "type": "object",
+        "required": ["operation", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An operation id, or a glob over ids: '*.on-behalf'. `*` and `?` as in a `cards:` file name."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why no person presses it: called by another service, run by a schedule, a screen that is not built yet."
+          }
+        }
+      }
     },
     "storage_inventory": {
       "type": "string",
@@ -77,8 +98,8 @@
             "description": "Glob over the normalised path, e.g. '/health' or '/docs/*'. Matched as one segment of a `cards:` pattern matches a name: `*` and `?` do not cross '/', so '/docs/*' hides '/docs/a', not '/docs/a/b' (SPEC §7)."
           },
           "method": {
-            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
-            "description": "Optional. Omitted means every method."
+            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "IPC"],
+            "description": "Optional. Omitted means every method. `IPC` is a command, and `path` is then its name (round 37)."
           },
           "reason": {
             "type": "string",

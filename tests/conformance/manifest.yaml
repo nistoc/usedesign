@@ -293,7 +293,7 @@ cases:
     note: >-
       A floor on a single anchor. One element is rendered or it is not; `at_least` belongs to a
       `field_pattern` or `control_pattern` line, and on a literal it asks the inventory a question
-      it cannot answer.
+      it cannot answer. Only `0` with the words that say when is legal there (round 37).
   - file: invalid/forms/maturity-outside-vocabulary.contract.md
     expect: invalid
     codes: [invalid_enum_value]
@@ -954,3 +954,117 @@ cases:
     note: >-
       Only outcomes the screen shows can be shown alike — null, unreachable and silent are refused
       alike. On 1.11 the entry is read as a group that does not match, a warning and not this code.
+
+  # ── Round 37: there only sometimes, by state, before the press, a command (§5.7, §7.6) ─────────
+  - file: valid/forms/optional-element.contract.md
+    expect: valid
+    codes: []
+    absent_warnings: [unknown_field]
+    note: >-
+      One element and one control with `at_least: 0` and the words that say when each is there; a
+      family may carry the words too. On 1.12 both single lines are `malformed_at_least` and
+      `when_rule` is an unknown key.
+  - file: invalid/forms/optional-without-rule.contract.md
+    expect: invalid
+    codes: [malformed_at_least]
+    note: >-
+      The floor of nought without the rule. Accepted, it would be the cheapest way to silence
+      `element_missing`: one key, and no reason for a reader to check.
+  - file: invalid/forms/when-rule-without-floor.contract.md
+    expect: invalid
+    codes: [malformed_when_rule]
+    note: >-
+      The words without the floor. An implementation that takes `when_rule` alone for "optional"
+      accepts this and relaxes a line its author never relaxed.
+  - file: invalid/forms/when-rule-empty.contract.md
+    expect: invalid
+    codes: [malformed_when_rule, malformed_at_least]
+    note: >-
+      An empty `when_rule`. It is refused on its own, and the floor beside it still lacks its rule.
+  - file: valid/forms/calls-by-state.contract.md
+    expect: valid
+    codes: []
+    absent_warnings: [malformed_calls]
+    note: >-
+      `calls` as a map of screen state to an id, a chain and null. On 1.12 a map is
+      `malformed_calls`, and the screen had to be described twice to say this.
+  - file: invalid/forms/calls-by-state-other-state.contract.md
+    expect: invalid
+    codes: [malformed_calls]
+    note: >-
+      A state of the map outside `shown_when`. An implementation that only looks the states of
+      `shown_when` up in the map never meets this entry.
+  - file: invalid/forms/calls-by-state-half.contract.md
+    expect: invalid
+    codes: [malformed_calls]
+    note: >-
+      A state left out. Silence is not null: read as "calls nothing", it would pass a button nobody
+      looked at.
+  - file: invalid/forms/calls-by-state-no-states.contract.md
+    expect: invalid
+    codes: [malformed_calls]
+    note: >-
+      A map without `shown_when`. Accepted, a key misspelt could never be told from a state.
+  - file: invalid/forms/calls-by-state-one.contract.md
+    expect: invalid
+    codes: [malformed_calls]
+    note: >-
+      A map of one. One spelling for one thing, as a chain of one is refused.
+  - file: invalid/forms/calls-by-state-bad-entry.contract.md
+    expect: invalid
+    codes: [malformed_calls]
+    note: >-
+      A chain of one inside the map, refused as it is outside.
+  - file: valid/ui-before-unchanged.op.md
+    expect: valid
+    codes: []
+    warnings: [outcome_unchanged]
+    warning_messages: ["outcome `handed` shows only"]
+    note: >-
+      The line of the outcome is the line before the press. On 1.12 `before` is not read and the
+      case is silent. `not_found` has a line of its own and is not named.
+  - file: valid/ui-before-changed.op.md
+    expect: valid
+    codes: []
+    absent_warnings: [outcome_unchanged]
+    note: >-
+      One new line is enough. An implementation that reports any line the screen already showed
+      fails here.
+  - file: valid/ui-before-text.op.md
+    expect: valid
+    codes: []
+    warnings: [outcome_unchanged]
+    warning_messages: ["outcome `handed` shows only"]
+    note: >-
+      An outcome written as text, held to `before` by the words it quotes. An implementation that
+      compares pairs alone stays silent on a card half rewritten into pairs.
+  - file: invalid/before-list-of-one.op.md
+    expect: invalid
+    codes: [malformed_before]
+    note: >-
+      `before` as a list of one pair, refused as an outcome's list of one is.
+  - file: invalid/before-without-where.op.md
+    expect: invalid
+    codes: [malformed_before]
+    note: >-
+      A pair of `before` without `where`. Both halves are required, as in an outcome.
+  - file: invalid/before-without-outcomes.op.md
+    expect: invalid
+    codes: [malformed_before]
+    note: >-
+      `before` with no `covers_outcomes` map beside it. Accepted in silence, the card looks checked
+      where nothing compares it.
+  - file: valid/ipc-interface.op.md
+    expect: valid
+    codes: []
+    absent_warnings: [schema_violation]
+    note: >-
+      `transport: ipc` with its `command`. On 1.12 the transport is refused, and such a card had to
+      say `in_process`, which names no address to compare.
+  - file: valid/steps-unproven-together.op.md
+    expect: valid
+    codes: []
+    warnings: [step_unproven]
+    warning_messages: ["steps `s1-found`, `s2-free`, `s3-hand` have no test and no declared gap"]
+    note: >-
+      The steps of one card in one finding. On 1.12 each is a finding of its own.

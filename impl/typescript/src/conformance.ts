@@ -110,6 +110,11 @@ export function runChecksCorpus(): CorpusResult {
     for (const code of testCase.absent_warnings ?? []) {
       if (warned.includes(code)) problems.push(`unexpected warning \`${code}\``);
     }
+    // Round 37, as in the card corpus: what a warning names, where the code alone would be right.
+    const details = warnings(findings).map((finding) => finding.detail);
+    for (const text of testCase.warning_messages ?? []) {
+      if (!details.some((detail) => detail.includes(text))) problems.push(`no warning says "${text}"`);
+    }
     // Round 33: a count the run prints is pinned too — "compared for N of M" is the line that makes
     // an unpressed control visible, and a code alone cannot hold it.
     for (const [key, value] of Object.entries((testCase.summary ?? {}) as Record<string, unknown>)) {

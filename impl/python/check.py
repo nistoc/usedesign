@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks 1–5 (SPEC §7) — the Python implementation of `usedesign check`.
+"""Checks 1–6 (SPEC §7) — the Python implementation of `usedesign check`.
 
 Each check compares what the checked repository states about itself — a route inventory, a test
 report, the paths of its code, a storage inventory, a form inventory — against what the cards and
@@ -25,14 +25,19 @@ from xml.parsers import expat
 
 import json_schema
 import yaml12
-from validate import (CannotRead, _list, _map, _segment, _text, cause_of, expand_globs, front_matter,
-                      is_contract, screen_of_card, utf16_order, why_unreadable)
+from validate import (CannotRead, _list, _map, _segment, _text, call_groups, cause_of, chain_of,
+                      expand_globs, front_matter, in_states, is_contract, screen_of_card,
+                      unproven_steps, utf16_order, why_unreadable)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 CORPUS = os.path.join(REPO, "tests", "conformance", "checks")
 
-METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+# Round 37: `IPC` is the method of a command — what a window calls in the process beside it, in a
+# desktop application with no HTTP. The inventory lists it as {method: IPC, path: <its name>}, a card
+# declares it as {transport: ipc, command: <its name>}, and check 1 holds the two against each other
+# by the rules it has for routes.
+METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "IPC"]
 
 # Parameter syntaxes seen in the wild: {name} · :name · <name> · <converter:name>
 #
@@ -72,7 +77,7 @@ def normalise(method: str, path: str) -> tuple[str, str]:
 # twin's order (1.5.1): sorted here, the refusal listed them otherwise.
 CONFIG_KEYS = ["usedesign_config", "checks", "cards", "inventory", "test_report", "code_root",
                "evidence_horizon_days", "exclude", "forms", "form_inventory", "storage_inventory",
-               "uncontracted_screens", "calls_mismatch"]
+               "uncontracted_screens", "calls_mismatch", "no_screen"]
 
 
 # ── reading a field in its type (1.5.1) ──────────────────────────────────────
@@ -123,8 +128,8 @@ def glob_matches(name: str, pattern: str) -> bool:
 
 # The type each config key is read in (1.5.1); `null` is an absent key. See the TypeScript twin.
 CONFIG_TYPES = [
-    ("checks", "a list of check numbers, 1 to 5",
-     lambda v: isinstance(v, list) and len(v) > 0 and all(_is_integer(n) and 1 <= n <= 5 for n in v)),
+    ("checks", "a list of check numbers, 1 to 6",
+     lambda v: isinstance(v, list) and len(v) > 0 and all(_is_integer(n) and 1 <= n <= 6 for n in v)),
     ("cards", "a list of strings", lambda v: isinstance(v, list) and all(isinstance(s, str) for s in v)),
     ("forms", "a list of strings", lambda v: isinstance(v, list) and all(isinstance(s, str) for s in v)),
     ("inventory", "a string", lambda v: isinstance(v, str)),
@@ -139,6 +144,11 @@ CONFIG_TYPES = [
      lambda v: isinstance(v, list) and all(
          isinstance(rule, dict) and isinstance(rule.get("path"), str)
          and (rule.get("method") is None or isinstance(rule.get("method"), str)) for rule in v)),
+    # The reason is what a rule records, so a rule without one is refused here (round 37).
+    ("no_screen", "a list of rules, each a map with `operation` and `reason`, both text and not empty",
+     lambda v: isinstance(v, list) and all(
+         isinstance(rule, dict) and bool(_text(rule.get("operation"))) and bool(_text(rule.get("reason")))
+         for rule in v)),
 ]
 
 # The keys that set how strict one finding is: `warning`, the default, or `error` (1.10.0).
@@ -276,9 +286,15 @@ def load_cards(config: dict, base: str) -> tuple[dict, dict, list[Finding]]:
     for card_id, fm in cards:
         maturity_by_id[card_id] = _text(fm.get("maturity")) or ""
         for name, iface in js_entries(_map(fm.get("interfaces"))):
-            if not isinstance(iface, dict) or iface.get("transport") != "http_rest":
+            if not isinstance(iface, dict) or iface.get("transport") not in ("http_rest", "ipc"):
                 continue
-            method, route = _text(iface.get("method")), _text(iface.get("path"))
+            command = iface["transport"] == "ipc"
+            method = "IPC" if command else _text(iface.get("method"))
+            route = _text(iface.get("command" if command else "path"))
+            if command and not route:
+                findings.append(Finding("incomplete_ipc_interface",
+                                        f"{card_id}: interface `{name}` declares ipc without a command"))
+                continue
             if not method or not route:
                 findings.append(Finding(
                     "incomplete_rest_interface",
@@ -369,7 +385,8 @@ def check(config: dict, base: str) -> tuple[list[Finding], dict]:
     hidden: dict[int, int] = {}
 
     for entry in routes:
-        method, shape = normalise(entry.get("method", ""), entry.get("path", ""))
+        # A `null` is an absent key, as the reference reads it (1.13.0): it ended in a traceback here.
+        method, shape = normalise(*("" if entry.get(key) is None else entry[key] for key in ("method", "path")))
         rule = excluded_by(config, method, shape)
         if rule is not None:
             index = (config.get("exclude") or []).index(rule)
@@ -413,11 +430,15 @@ def check(config: dict, base: str) -> tuple[list[Finding], dict]:
                 f"`{rule.get('path')}` excluded nothing — remove it or fix the pattern",
                 "warning"))
 
+    served_commands = sum(1 for entry in routes if entry.get("method") == "IPC")
+    declared_commands = sum(1 for method, _ in declared if method == "IPC")
     summary = {
         "produced_by": produced_by,
-        "served": len(routes),
+        "served": len(routes) - served_commands,
+        "served_commands": served_commands,
         "excluded": sum(hidden.values()),
-        "declared": len(declared),
+        "declared": len(declared) - declared_commands,
+        "declared_commands": declared_commands,
         "designed_ahead": designed_ahead,
         "hidden_per_rule": {(config.get("exclude") or [])[i].get("path"): n
                             for i, n in sorted(hidden.items())},
@@ -433,7 +454,8 @@ def run_conformance() -> int:
     for case in manifest["cases"]:
         config, base = load_config(
             os.path.join(CORPUS, "cases", case["dir"], "usedesign.config.yaml"))
-        runner = {1: check, 2: check_coverage, 3: check_maturity, 4: check_storage, 5: check_form}[case.get("check", 1)]
+        runner = {1: check, 2: check_coverage, 3: check_maturity, 4: check_storage, 5: check_form,
+                  6: check_screens}[case.get("check", 1)]
         findings, summary = runner(config, base)
         errors = [f for f in findings if f.severity == "error"]
         verdict = "fail" if errors else "pass"
@@ -453,6 +475,11 @@ def run_conformance() -> int:
         for code in case.get("absent_warnings", []):
             if code in warnings:
                 problems.append(f"unexpected warning `{code}`")
+        # Round 37, as in the card corpus: what a warning names, where the code alone would be right.
+        details = [f.detail for f in findings if f.severity == "warning"]
+        for text in case.get("warning_messages", []):
+            if not any(text in detail for detail in details):
+                problems.append(f'no warning says "{text}"')
         # Round 33: a count the run prints is pinned too — "compared for N of M" is the line that
         # makes an unpressed control visible, and a code alone cannot hold it.
         for key, value in (case.get("summary") or {}).items():
@@ -679,6 +706,7 @@ def check_coverage(config: dict, base: str) -> tuple[list[Finding], dict]:
             if kind in gap_kinds:
                 gap_kinds[kind] += 1
 
+        untested: list[str] = []
         for step in steps:
             if step in gaps:
                 continue
@@ -694,10 +722,11 @@ def check_coverage(config: dict, base: str) -> tuple[list[Finding], dict]:
             # inherited step a variant finding already explains; saying it twice trains people
             # to skim.
             if step not in by_step and step not in explained:
-                findings.append(Finding(
-                    "step_unproven",
-                    f"{card_id}: step `{step}` has no test and no declared gap",
-                    "error" if have_report else "warning"))
+                untested.append(step)
+        # One finding for the card, its steps named in it (round 37), as in `validate`.
+        if untested:
+            findings.append(Finding("step_unproven", f"{card_id}: {unproven_steps(untested)}",
+                                    "error" if have_report else "warning"))
 
     return findings, {"report_cases": len(cases), "proven": proven, "unproven": unproven,
                       "inherited": inherited, "gaps": sum(gap_kinds.values()),
@@ -1023,24 +1052,26 @@ def check_storage(config: dict, base: str) -> tuple[list[Finding], dict]:
 # reads the contract and the cards, never the inventory — so since round 29 (issue #13) it runs for
 # a rendered screen (the conflict an error) and for a contract designed ahead of its screen (a
 # warning: a new check over existing fields, §8). See the TypeScript twin.
+#
+# Round 37: `calls` written by state is judged once per distinct chain, against the states that run it.
 def judge_calls(contract_id: str, screen: str, name: str, control: dict, shown_when, data_of,
                 card_by_id: dict, findings: list, conflict: str) -> None:
+    for chain, states in call_groups(control.get("calls")):
+        judge_chain(contract_id, screen, name, control, chain, in_states(states),
+                    shown_when if states is None else states, data_of, card_by_id, findings, conflict)
+
+
+def judge_chain(contract_id: str, screen: str, name: str, control: dict, chain: list, at: str,
+                shown_when, data_of, card_by_id: dict, findings: list, conflict: str) -> None:
     # A chain (round 27: `calls` as a list, in call order) is judged by its FIRST operation
     # — the chain departs from where that one does; every later step departs from
     # whatever the step before it left, which no screen state shows. Each operation of
     # the chain must still have a card.
-    raw_calls = control.get("calls")
-    if isinstance(raw_calls, str) and raw_calls:
-        chain = [raw_calls]
-    elif isinstance(raw_calls, list):
-        chain = [str(entry) for entry in raw_calls if isinstance(entry, str) and entry]
-    else:
-        chain = []
     for step, later in enumerate(chain):
         if step > 0 and later not in card_by_id:
             findings.append(Finding("form_calls_undescribed",
                                     f"{contract_id}: control `{name}` calls `{later}` "
-                                    f"(step {step + 1} of {len(chain)}), "
+                                    f"(step {step + 1} of {len(chain)}){at}, "
                                     "which no card describes", "warning"))
     # Round 31: every card the chain has describes this screen and names this control, if it
     # describes screens at all — a warning on both paths (§8). A family (`control_pattern`) has no
@@ -1050,7 +1081,7 @@ def judge_calls(contract_id: str, screen: str, name: str, control: dict, shown_w
         for step, op in enumerate(chain):
             card = card_by_id.get(op)
             found = screen_of_card(card, op, screen, literal) if card is not None else None
-            where = f" (step {step + 1} of {len(chain)})" if len(chain) > 1 else ""
+            where = (f" (step {step + 1} of {len(chain)})" if len(chain) > 1 else "") + at
             if found:
                 findings.append(Finding(found[0], f"{contract_id}: control `{literal}` calls `{op}`{where}: "
                                         f"{found[1]}", "warning"))
@@ -1062,7 +1093,7 @@ def judge_calls(contract_id: str, screen: str, name: str, control: dict, shown_w
     card = card_by_id.get(chain[0])
     if card is None:
         findings.append(Finding("form_calls_undescribed",
-                                f"{contract_id}: control `{name}` calls {calls}, "
+                                f"{contract_id}: control `{name}` calls {calls}{at}, "
                                 "which no card describes", "warning"))
         return
     # A list, empty too, is a declared set of states, as the twin reads it (1.5.1).
@@ -1124,19 +1155,19 @@ def judge_recorded_calls(contract_id: str, name: str, control: dict, states: dic
 
     `severity` is that of `form_calls_mismatch`: a warning unless the config says
     `calls_mismatch: error` (round 34). An operation no card describes stays a warning either way —
-    it is about a card that is missing, not about the control."""
+    it is about a card that is missing, not about the control.
+
+    Round 37: with `calls` written by state, each state is compared with its own entry; a state the
+    map does not name makes no claim."""
     raw = control.get("calls")
-    if isinstance(raw, str) and raw:
-        stated = [raw]
-    elif isinstance(raw, list):
-        stated = [str(entry) for entry in raw if isinstance(entry, str) and entry]
-    else:
-        stated = []
     compared = False
     for state, rendered in states.items():
         recorded = (rendered["calls"] or {}).get(name)
         if recorded is None:
             continue
+        if isinstance(raw, dict) and state not in raw:
+            continue
+        stated = chain_of(raw[state] if isinstance(raw, dict) else raw)
         compared = True
         sent: list[str] = []
         unknown: list[str] = []
@@ -1180,6 +1211,34 @@ def floor_of(line: dict) -> int:
     20000000000000000000 (1.5.1)."""
     value = line.get("at_least")
     return _integer(value) if _is_integer(value) else 1
+
+
+def state_missing(contract_id: str, what: str, at_least: int, state: str) -> Finding:
+    """A state a line names and the inventory never rendered. Up to 1.12 a line with `at_least: 0`
+    was told it «is required» there, an error, though it requires nothing anywhere (round 37). Such a
+    state is still named — a name misspelt reads the same — as a warning, in words true of it."""
+    if at_least > 0:
+        return Finding("form_state_missing",
+                       f"{contract_id}: {what} is required in state `{state}`, which the inventory "
+                       "never rendered")
+    return Finding("form_state_missing",
+                   f"{contract_id}: {what} may be shown in state `{state}` (`at_least: 0`), which the "
+                   "inventory never rendered — nothing was compared there", "warning")
+
+
+def never_rendered(contract_id: str, what: str) -> Finding:
+    """One anchor with `at_least: 0` that no state rendered (round 37): a name misspelt would read
+    the same. Said only when one of the line's states was rendered; the rest is `form_state_missing`."""
+    return Finding("optional_never_rendered",
+                   f"{contract_id}: {what} may be absent (`at_least: 0`) and appears in no state at "
+                   "all — the inventory says nothing for it", "warning")
+
+
+# Findings about what the inventory never rendered, and about what it rendered otherwise (round 37):
+# counted apart.
+UNRENDERED = {"form_state_missing", "form_screen_missing"}
+DIFFERING = {"element_missing", "control_missing", "field_out_of_state", "control_out_of_state",
+             "removed_control_present", "group_missing", "member_out_of_group", "form_calls_mismatch"}
 
 
 def check_form(config: dict, base: str) -> tuple[list[Finding], dict]:
@@ -1315,9 +1374,7 @@ def check_form(config: dict, base: str) -> tuple[list[Finding], dict]:
                 for state in when if when is not None else every_state:
                     rendered = states.get(state)
                     if rendered is None:
-                        findings.append(Finding("form_state_missing",
-                                                f"{contract_id}: `{pattern}` is required in state "
-                                                f"`{state}`, which the inventory never rendered"))
+                        findings.append(state_missing(contract_id, f"`{pattern}`", at_least, state))
                     else:
                         count = count_of(regex, rendered["fields"])
                         if count < at_least:
@@ -1329,17 +1386,19 @@ def check_form(config: dict, base: str) -> tuple[list[Finding], dict]:
                                     lambda r, rx=regex: count_of(rx, r["fields"]) > 0, findings)
                 continue
             field = _text(entry.get("field")) or ""
+            at_least = floor_of(entry)
             mine["fields"].add(field)
             for state in when if when is not None else every_state:
                 rendered = states.get(state)
                 if rendered is None:
-                    findings.append(Finding("form_state_missing",
-                                            f"{contract_id}: `{field}` is required in state "
-                                            f"`{state}`, which the inventory never rendered"))
-                elif field not in rendered["fields"]:
+                    findings.append(state_missing(contract_id, f"`{field}`", at_least, state))
+                elif at_least > 0 and field not in rendered["fields"]:
                     findings.append(Finding("element_missing",
                                             f"{contract_id}: `{field}` must be shown in state "
                                             f"`{state}` and is not"))
+            if (at_least == 0 and any(state in states for state in (when if when is not None else every_state))
+                    and not any(field in rendered["fields"] for rendered in states.values())):
+                findings.append(never_rendered(contract_id, f"`{field}`"))
             _field_out_of_state(contract_id, field, when, states,
                                 lambda r, f=field: f in r["fields"], findings)
 
@@ -1355,10 +1414,11 @@ def check_form(config: dict, base: str) -> tuple[list[Finding], dict]:
             shown_when = states_of(control.get("shown_when"))
 
             # For a literal both questions are "is it there"; for a family they differ: enough
-            # members for the floor, versus any member at all (which is what leaks out of state).
+            # members for the floor, versus any member at all (which is what leaks out of state). A
+            # literal with `at_least: 0` asks for nothing (round 37).
             def enough(rendered: dict, _regex=regex, _name=name, _floor=at_least) -> bool:
                 if _regex is None:
-                    return _name in rendered["controls"]
+                    return _floor == 0 or _name in rendered["controls"]
                 return count_of(_regex, rendered["controls"]) >= _floor
 
             def any_of(rendered: dict, _regex=regex, _name=name) -> bool:
@@ -1370,9 +1430,7 @@ def check_form(config: dict, base: str) -> tuple[list[Finding], dict]:
                 for state in shown_when:
                     rendered = states.get(state)
                     if rendered is None:
-                        findings.append(Finding("form_state_missing",
-                                                f"{contract_id}: control `{name}` is required in "
-                                                f"state `{state}`, which the inventory never rendered"))
+                        findings.append(state_missing(contract_id, f"control `{name}`", at_least, state))
                     elif not enough(rendered):
                         if regex is not None:
                             detail = (f"{contract_id}: `{name}` must match at least {json_schema.js_string(at_least)} "
@@ -1390,6 +1448,10 @@ def check_form(config: dict, base: str) -> tuple[list[Finding], dict]:
             elif at_least > 0 and not any(any_of(rendered) for rendered in states.values()):
                 findings.append(Finding("control_missing",
                                         f"{contract_id}: control `{name}` appears in no state at all"))
+            if (regex is None and at_least == 0
+                    and any(state in states for state in (shown_when if shown_when is not None else every_state))
+                    and not any(any_of(rendered) for rendered in states.values())):
+                findings.append(never_rendered(contract_id, f"control `{name}`"))
 
             judge_calls(contract_id, screen, name, control, shown_when, data_of, card_by_id,
                         findings, "error")
@@ -1401,9 +1463,7 @@ def check_form(config: dict, base: str) -> tuple[list[Finding], dict]:
                 # Round 34: `calls: null` is a claim too and is compared, so it stays in M; the
                 # controls whose `calls` names an operation are counted apart, so that "4 of 265"
                 # does not read as 261 unpressed buttons that send a request.
-                raw = control.get("calls")
-                named = int((isinstance(raw, str) and raw != "") or (
-                    isinstance(raw, list) and any(isinstance(entry, str) and entry for entry in raw)))
+                named = int(any(chain for chain, _ in call_groups(control.get("calls"))))
                 calls_stated += 1
                 calls_named_stated += named
                 if card_by_id and judge_recorded_calls(contract_id, name, control, states,
@@ -1508,7 +1568,45 @@ def check_form(config: dict, base: str) -> tuple[list[Finding], dict]:
                       "calls_named_stated": calls_named_stated,
                       "calls_named_compared": calls_named_compared,
                       "calls_comparable": bool(card_by_id),
+                      "unrendered": sum(1 for f in findings if f.code in UNRENDERED),
+                      "differing": sum(1 for f in findings if f.code in DIFFERING),
                       "produced_by": data.get("produced_by", "")}
+
+
+# ─────────────────────────────── check 6 — a screen or a reason ─────────────────────────────────
+#
+# Round 37. A card that describes no screen is held to nothing on the screen's side (§7.5): its author
+# may not have reached the screen, or a person may never press it, and the two read alike. The config
+# says why an operation has no screen, by rule, as `exclude` says why a route is no operation; what no
+# rule covers is named, a warning each. Opt-in, by the key or by `checks:`. See the TypeScript twin.
+def check_screens(config: dict, base: str) -> tuple[list[Finding], dict]:
+    cards, findings = load_card_files(config, base)
+    rules = config.get("no_screen") or []
+    used: set[int] = set()
+    described = explained = 0
+    for card_id, fm in cards:
+        if any(_map(iface).get("transport") == "ui" for iface in _map(fm.get("interfaces")).values()):
+            described += 1
+            continue
+        rule = next((index for index, entry in enumerate(rules)
+                     if glob_matches(card_id, entry["operation"])), -1)
+        if rule != -1:
+            used.add(rule)
+            explained += 1
+            continue
+        findings.append(Finding("operation_without_screen",
+                                f"{card_id}: describes no screen, and no `no_screen` rule says why — "
+                                "name the screen that calls it, or the reason there is none", "warning"))
+    # A rule that explains nothing is dead, as an exclusion that hides nothing is; with no cards at
+    # all every rule is, and the run has already said so.
+    if cards:
+        for index, rule in enumerate(rules):
+            if index not in used:
+                findings.append(Finding("dead_no_screen",
+                                        f"`{rule['operation']}` explains no operation without a screen "
+                                        "— remove it or fix the pattern", "warning"))
+    return findings, {"cards": len(cards), "described": described, "explained": explained,
+                      "unexplained": len(cards) - described - explained}
 
 
 def report(title: str, findings: list[Finding]) -> int:
@@ -1522,8 +1620,8 @@ def report(title: str, findings: list[Finding]) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="checks 1–5 — no wild endpoints, no unproven steps, no inflated maturity, "
-                    "no imagined storage, the form matches its contract")
+        description="checks 1–6 — no wild endpoints, no unproven steps, no inflated maturity, "
+                    "no imagined storage, the form matches its contract, a screen or a reason")
     parser.add_argument("config", nargs="?", help="path to usedesign.config.yaml")
     parser.add_argument("--conformance", action="store_true",
                         help="run the checks conformance corpus")
@@ -1547,9 +1645,12 @@ def main() -> int:
     if in_scope(1):
         route_findings, summary = check(config, base)
         print(f"inventory:  {summary['served']} route(s) served"
+              + (f" and {summary['served_commands']} command(s)" if summary["served_commands"] else "")
               + (f", produced by {summary['produced_by']}" if summary["produced_by"] else ""))
         # The routes designed ahead are counted here as in the twin (1.5.1); this line had lost them.
-        print(f"cards:      {summary['declared']} REST route(s) declared"
+        print(f"cards:      {summary['declared']} REST route(s)"
+              + (f" and {summary['declared_commands']} command(s)" if summary["declared_commands"] else "")
+              + " declared"
               + (f", {summary['designed_ahead']} designed ahead of the code"
                  if summary["designed_ahead"] else ""))
         print(f"excluded:   {summary['excluded']} route(s)")
@@ -1601,7 +1702,20 @@ def main() -> int:
                   f" ({form['calls_named_compared']} of {form['calls_named_stated']} that name an operation)"
                   + ("" if form["calls_comparable"]
                      else " — no cards to tell a read from a write, NOT COMPARED"))
+        # Round 37: what was never rendered, apart from what was rendered otherwise. Printed only
+        # when there is some.
+        if form.get("unrendered"):
+            print(f"unrendered: {form['unrendered']} finding(s) name a state or a screen the inventory never "
+                  f"rendered, where nothing was compared; {form['differing']} differ from what it rendered")
         errors += report("check 5 (the form matches its contract)", form_findings)
+
+    # Check 6 is opt-in as check 5 is (round 37): naming it in `checks:` or writing `no_screen:`.
+    if (6 in scope) if scope is not None else (config.get("no_screen") is not None):
+        screen_findings, screens = check_screens(config, base)
+        print(f"screens:    {screens['described']} of {screens['cards']} card(s) describe a screen, "
+              f"{screens['explained']} have none for a stated reason, {screens['unexplained']} have none "
+              "and no reason")
+        errors += report("check 6 (a screen or a reason)", screen_findings)
 
     return 1 if errors else 0
 

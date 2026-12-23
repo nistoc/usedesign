@@ -32,19 +32,21 @@
         "additionalProperties": false,
         "properties": {
           "method": {
-            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
-            "description": "One entry per method. A handler registered for two methods produces two entries."
+            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "IPC"],
+            "description": "One entry per method. A handler registered for two methods produces two entries. `IPC` is a command one process of a desktop application registers for another (SPEC 7.1, round 37)."
           },
           "path": {
             "type": "string",
-            "pattern": "^/",
-            "description": "The final path as served, including any mount prefix. Parameter syntax is whatever the framework uses — the checker normalises it."
+            "minLength": 1,
+            "description": "The final path as served, including any mount prefix. Parameter syntax is whatever the framework uses — the checker normalises it. For `IPC`, the name the command is registered under."
           },
           "source": {
             "type": "string",
             "description": "Optional, for humans reading a diff. Never used for matching."
           }
-        }
+        },
+        "if": { "properties": { "method": { "const": "IPC" } } },
+        "else": { "properties": { "path": { "pattern": "^/" } } }
       }
     }
   }

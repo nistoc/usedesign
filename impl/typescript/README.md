@@ -38,7 +38,7 @@ which check 4 reports as not run. A clean run there would mean the checks had st
 | Command | What it does |
 |---|---|
 | `validate <path…>` | Cards and form contracts against the JSON Schema **and** the cross-card rules. `--no-schema` keeps only the latter |
-| `check <config>` | Checks 1–5: no wild endpoints, no unproven steps, no maturity beyond its evidence, no imagined storage, the form matches its contract. A config's `checks:` names the ones that apply to the repository |
+| `check <config>` | Checks 1–6: no wild endpoints, no unproven steps, no maturity beyond its evidence, no imagined storage, the form matches its contract, a screen or a reason. A config's `checks:` names the ones that apply to the repository |
 | `scaffold <openapi.json> --out <dir>` | A draft card per route the cards do not declare yet, read from the application's own OpenAPI. Every draft fails validation on purpose |
 | `preview <config> --out <file.html>` | Form contracts as a three-rail wireframe page |
 | `gen openapi <config> --out <file.json>` | An OpenAPI contract derived from the cards — the opposite direction to `scaffold` |
@@ -81,13 +81,13 @@ The schema itself is never vendored: the compiled package carries a copy of the 
 |---|---|
 | `src/core.ts` | Findings, front matter, config, file collection, typed reads — no rules |
 | `src/validate.ts` | The schema and the cross-card rules for cards and form contracts |
-| `src/checks.ts` | The five checks |
+| `src/checks.ts` | The six checks |
 | `src/conformance.ts` | The corpus runners |
 | `src/scaffold.ts` | Draft cards from an OpenAPI document |
 | `src/gen.ts` | `gen openapi`: an OpenAPI document from the cards |
 | `src/preview.ts` | The wireframe page of form contracts |
 | `src/formInventory.ts` | Helper for producing the form inventory check 5 reads |
-| `src/index.ts` | Library entry point: findings, front matter, config, card collection, card validation, checks 1–3 and the `CHECKS` map of all five, the corpus runners, the form-inventory helpers |
+| `src/index.ts` | Library entry point: findings, front matter, config, card collection, card validation, checks 1–3 and the `CHECKS` map of all six, the corpus runners, the form-inventory helpers |
 | `src/cli.ts` | Argument handling and output |
 
 Rules never live in a helper: a rule that hides inside a utility is a rule nobody reviews.

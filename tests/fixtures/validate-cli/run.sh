@@ -421,11 +421,11 @@ agree 2 twice "$scratch/twice.config.yaml"; says "config is not valid YAML"
 agree 2 number "$scratch/number.config.yaml"; says "\`cards\` in the config must be a list of strings"
 agree 2 noscope "$scratch/noscope.config.yaml"; says "\`checks\` in the config must be a list of check numbers"
 config horizon 'checks: [3]' 'cards:' '  - real/*.op.md' 'evidence_horizon_days: "30"'
-config six 'checks: [6]' 'cards:' '  - real/*.op.md'
+config seven 'checks: [7]' 'cards:' '  - real/*.op.md'
 config rules 'checks: [1]' 'cards:' '  - real/*.op.md' 'exclude:' '  - { path: 5, reason: r }'
 config typo 'chceks: [1]' 'cards:' '  - real/*.op.md'
 agree 2 horizon "$scratch/horizon.config.yaml"; says "\`evidence_horizon_days\` in the config must be an integer"
-agree 2 six "$scratch/six.config.yaml"; says "\`checks\` in the config must be a list of check numbers"
+agree 2 seven "$scratch/seven.config.yaml"; says "\`checks\` in the config must be a list of check numbers"
 agree 2 rules "$scratch/rules.config.yaml"; says "\`exclude\` in the config must be a list of rules"
 agree 2 typo "$scratch/typo.config.yaml"; says "\`chceks\` is not a config key"
 # A key that sets how strict a finding is reads `warning` or `error` (1.10.0): checked by type alone,
@@ -434,6 +434,20 @@ config sevword 'checks: [5]' 'uncontracted_screens: Error'
 config sevtypo 'checks: [5]' 'calls_mismatch: eror'
 agree 2 sevword "$scratch/sevword.config.yaml"; says "\`uncontracted_screens\` in the config must be \`warning\` or \`error\`"
 agree 2 sevtypo "$scratch/sevtypo.config.yaml"; says "\`calls_mismatch\` in the config must be \`warning\` or \`error\`"
+# Check 6 (1.13.0) runs when `no_screen` is written, even as an empty list, or `checks:` names it; a
+# rule without its reason stops the run, and the count stands above the findings.
+config noscreen 'checks: [6]' 'cards:' '  - real/*.op.md'
+config noscreenkey 'cards:' '  - real/*.op.md' 'inventory: none.json' 'no_screen: []'
+config noscreenbare 'checks: [6]' 'cards:' '  - real/*.op.md' 'no_screen:' '  - { operation: "*" }'
+config noscreenrule 'checks: [6]' 'cards:' '  - real/*.op.md' 'no_screen:' '  - { operation: "*", reason: Run by a schedule. }'
+agree 0 noscreen "$scratch/noscreen.config.yaml"; says "screens:    0 of 1 card(s) describe a screen, 0 have none for a stated reason, 1 have none and no reason"; says "operation_without_screen"
+agree 1 noscreenkey "$scratch/noscreenkey.config.yaml"; says "→ check 6 (a screen or a reason)"
+agree 2 noscreenbare "$scratch/noscreenbare.config.yaml"; says "\`no_screen\` in the config must be a list of rules"
+agree 0 noscreenrule "$scratch/noscreenrule.config.yaml"; says "0 of 1 card(s) describe a screen, 1 have none for a stated reason, 0 have none and no reason"
+# A null in the route inventory is an absent key (1.13.0): 1.12.0 Python ended in a traceback.
+printf '%s' '{"usedesign_inventory":1,"produced_by":"t","routes":[{"method":"GET","path":null}]}' > "$scratch/nullroute.json"
+config nullroute 'checks: [1]' 'cards:' '  - real/*.op.md' 'inventory: nullroute.json'
+agree 1 nullroute "$scratch/nullroute.config.yaml"; says "wild_endpoint"
 # Past Python's 4 300 digits an integer is Infinity, as JavaScript holds it, and nesting deeper than
 # 64 levels is not valid YAML: 1.5.0 Python ended both in a traceback with exit 1, and 1.5.1–1.5.2
 # refused the nesting only where each runtime's stack ran out (1.6.0 in the same words in both).

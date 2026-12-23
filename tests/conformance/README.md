@@ -16,7 +16,7 @@ disagree on why cannot be used interchangeably in a pipeline, and their messages
 different mental models of the format.
 
 **What the agreement covers, and what it deliberately does not.** It covers every *verdict*:
-`validate` and the five checks. It does not cover `scaffold`, which lives in the TypeScript
+`validate` and the six checks. It does not cover `scaffold`, which lives in the TypeScript
 implementation alone. Scaffolding decides nothing — it writes drafts that are guaranteed to fail
 validation, and any disagreement between two generators is settled a moment later by the
 validator both must obey. Requiring a second generator would buy no safety and would make the
@@ -37,12 +37,13 @@ checks/manifest.yaml   the same idea for the checks against a repository
 checks/cases/<name>/   a config plus what the check consumes: a route
                        inventory for check 1, a JUnit XML report for check 2,
                        a storage inventory for check 4, form contracts and a
-                       form inventory for check 5
+                       form inventory for check 5; check 6 reads the cards alone
 ```
 
-Each case says which check it exercises (`check: 1` to `check: 5`) and is run through that one
+Each case says which check it exercises (`check: 1` to `check: 6`) and is run through that one
 only, so a missing inventory is not held against a coverage case. It carries `expect` (`pass` or
-`fail`), `codes`, `warnings` and `absent_warnings` as a card case does (below), and since round 33
+`fail`), `codes`, `warnings`, `absent_warnings` and, since round 37, `warning_messages` as a card
+case does (below), and since round 33
 may carry `summary`: counts the check must return, compared by value and type — `{ calls_stated:
 5, calls_compared: 0 }` pins the line that makes an unpressed control visible, which no code can;
 since round 34 `calls_named_stated` and `calls_named_compared` pin how many of those controls name
@@ -112,6 +113,7 @@ how a fork begins.
 | `inventory_missing` | error | No inventory at all. Check 1 is then reported as **not run**, never as passed |
 | `no_cards_found` | error | The card patterns matched nothing — a run with nothing to disagree with is not a passing run |
 | `incomplete_rest_interface` | error | A card declares `http_rest` without a method or a path |
+| `incomplete_ipc_interface` | error | A card declares `ipc` without a command (round 37) |
 | `dead_exclusion` | warning | An exclusion that hid nothing |
 | `ambiguous_shape` | warning | Two cards declare routes that normalise to the same shape; the checker cannot tell them apart |
 
@@ -122,7 +124,7 @@ how a fork begins.
 | `test_not_found` | error | A card names a test no report entry matches — renamed, moved, or never written |
 | `test_failing` | error | The named test ran and failed. For a parametrised family, one failing case is enough |
 | `test_skipped` | error | The named test was skipped. Louder than absent on purpose: a skipped test keeps its name |
-| `step_unproven` | error | A step with neither a test nor a declared gap. A warning when no report is available, an error when one is |
+| `step_unproven` | error | Steps with neither a test nor a declared gap, one finding for a card. A warning when no report is available, an error when one is |
 | `report_missing` | error | No report, or a path that cannot be read as a file. Check 2 is then **not run**, never passed |
 | `report_empty` | error | A report with zero cases — a failed run, not a suite without tests |
 | `report_malformed` | error | The report is not well-formed XML — a run that stopped while writing it leaves such a file — or it declares a DOCTYPE |
@@ -137,10 +139,10 @@ how a fork begins.
 | `evidence_stale` | warning | A dated claim past the horizon. Reports silence, not absence |
 | `maturity_understated` | warning | A card below `implemented` with a passing test on its last step. Advisory, and narrowed twice already |
 
-### Checks 4 and 5
+### Checks 4, 5 and 6
 
-Their codes, and what each means, are in [SPEC §7.4 and §7.5](../../SPEC.md). The cases that pin
-them are in `checks/manifest.yaml`, under `check: 4` and `check: 5`.
+Their codes, and what each means, are in [SPEC §7.4, §7.5 and §7.7](../../SPEC.md). The cases that
+pin them are in `checks/manifest.yaml`, under `check: 4`, `check: 5` and `check: 6`.
 
 ## What the corpus deliberately does not test
 

@@ -35,7 +35,7 @@ MATURITY = ["conceived", "designed", "implemented", "tested", "in_production", "
 CONCURRENCY_MODES = ["etag_required", "etag_optional", "idempotency_by_header",
                      "idempotency_by_formula", "none_by_design", "none_unexplained",
                      "server_read_version"]
-TRANSPORTS = ["http_rest", "json_rpc", "in_process", "ui"]
+TRANSPORTS = ["http_rest", "json_rpc", "in_process", "ipc", "ui"]
 TEST_LEVELS = ["unit", "integration", "ui", "contract"]
 GAP_KINDS = ["unwritten", "harness", "unreachable"]
 
@@ -552,14 +552,41 @@ def pair_problem(value) -> str | None:
         if "silent" in pair:
             return ("has `silent` on one of its lines — an outcome the screen stays silent about is "
                     "one pair, not a line of a list")
-        extra = next((key for key in pair if key not in PAIR_KEYS), None)
-        if extra is not None:
-            return f"has a pair with `{extra}` — a pair holds `shows`, `where` and `note`"
-        for key in ("shows", "where"):
-            if not _text(pair.get(key)):
-                return f"has a pair whose `{key}` is missing, empty or not text"
-        if "note" in pair and not _text(pair["note"]):
-            return "has a pair whose `note` is empty or not text"
+        problem = _line_problem(pair)
+        if problem is not None:
+            return problem
+    return None
+
+
+def _line_problem(pair: dict) -> str | None:
+    """What is wrong with one pair {shows, where, note?}, or None."""
+    extra = next((key for key in pair if key not in PAIR_KEYS), None)
+    if extra is not None:
+        return f"has a pair with `{extra}` — a pair holds `shows`, `where` and `note`"
+    for key in ("shows", "where"):
+        if not _text(pair.get(key)):
+            return f"has a pair whose `{key}` is missing, empty or not text"
+    if "note" in pair and not _text(pair["note"]):
+        return "has a pair whose `note` is empty or not text"
+    return None
+
+
+# Round 37, from a desktop application's cards: an outcome came, and the status line went on saying
+# what it had said before the press. The screen before the press is one for every outcome, so
+# `before` stands on the interface, beside the map. See the TypeScript twin.
+
+def before_problem(value) -> str | None:
+    """What is wrong with an interface's `before`, or None: a pair, or a list of two or more."""
+    if not isinstance(value, (list, dict)):
+        return "is written as neither a pair {shows, where} nor a list of pairs"
+    if isinstance(value, list) and len(value) < 2:
+        return "is a list of fewer than two pairs — one line is written as the pair itself"
+    for pair in value if isinstance(value, list) else [value]:
+        if not isinstance(pair, dict):
+            return "is a list with an entry that is not a pair {shows, where}"
+        problem = _line_problem(pair)
+        if problem is not None:
+            return problem
     return None
 
 
@@ -569,6 +596,19 @@ def pairs_key(value) -> tuple:
     alone compare equal, so a screen half rewritten into pairs still reports its shared lines."""
     pairs = value if isinstance(value, list) else [value]
     return ("quoted", frozenset(line_key(pair["shows"]) for pair in pairs))
+
+
+def lines_of(key: tuple) -> frozenset:
+    """The lines a key was made of: those of a pair, or the kept quoted spans of a text; none for a
+    whole value."""
+    return key[1] if key[0] == "quoted" else frozenset()
+
+
+def unproven_steps(steps: list) -> str:
+    """What `step_unproven` says of a card's steps, one or several; `check` says it in the same words."""
+    named = ", ".join(f"`{sid}`" for sid in steps)
+    return (f"steps {named} have no test and no declared gap" if len(steps) > 1
+            else f"step {named} has no test and no declared gap")
 
 
 def read_same_line(value, covers: dict) -> tuple[list[list[str]], list[str]]:
@@ -835,9 +875,12 @@ def validate(fm: dict, filename: str = "", known_ids: set[str] | None = None,
                  "`on_unbound` does not say what a call that differs there receives — a guard that reads it is "
                  "answered with another call's response")
 
-    for sid in step_ids:
-        if sid not in covered and sid not in gaps and sid not in inherited_steps:
-            warn("step_unproven", f"step `{sid}` has no test and no declared gap")
+    # One finding for the card, its steps named in it (round 37): 97 steps of 24 cards written ahead
+    # of their tests printed 97 lines, and the 11 about what the user reads stood among them.
+    unproven = [sid for sid in step_ids
+                if sid not in covered and sid not in gaps and sid not in inherited_steps]
+    if unproven:
+        warn("step_unproven", unproven_steps(unproven))
 
     # ── outcomes, continuation, parameters ───────────────────────────────────
     #
@@ -949,6 +992,10 @@ def validate(fm: dict, filename: str = "", known_ids: set[str] | None = None,
                 err("malformed_same_line",
                     f"interface `{name}`: `same_line` names outcomes, and the interface has no "
                     "covers_outcomes map to name them from")
+            if "before" in _map(iface):
+                err("malformed_before",
+                    f"interface `{name}`: `before` is what the screen shows before the press, and the "
+                    "interface has no covers_outcomes map to compare it with")
             continue
         for oid, shown in covers.items():
             if shown is None or isinstance(shown, str):
@@ -1001,6 +1048,16 @@ def validate(fm: dict, filename: str = "", known_ids: set[str] | None = None,
         # nothing, and a group `same_line` names whole is accepted and counted; a group that grew
         # or split is reported again, and so is the entry that named it. Round 36: an outcome the
         # screen stays silent about shows no line and is compared with nothing.
+        # Round 37: what the screen already showed before the press, when the interface says so. An
+        # outcome whose every line was there is no news to the user, whatever it means on the server.
+        already: frozenset = frozenset()
+        if "before" in _map(iface):
+            before = _map(iface)["before"]
+            problem = before_problem(before)
+            if problem is not None:
+                err("malformed_before", f"interface `{name}`: `before` {problem}")
+            else:
+                already = lines_of(pairs_key(before))
         by_text: dict[tuple, list[str]] = {}
         for oid, shown in covers.items():
             if isinstance(shown, str):
@@ -1011,6 +1068,11 @@ def validate(fm: dict, filename: str = "", known_ids: set[str] | None = None,
             else:
                 continue
             by_text.setdefault(key, []).append(oid)
+            lines = lines_of(key)
+            if lines and lines <= already:
+                warn("outcome_unchanged",
+                     f"interface `{name}`: outcome `{oid}` shows only what the screen already showed "
+                     "before the press — the user cannot tell that anything happened")
         if "same_line" in _map(iface):
             entries, problems = read_same_line(_map(iface)["same_line"], covers)
         else:
@@ -1097,7 +1159,7 @@ FORM_KEYS = {"usedesign_form", "id", "screen", "page", "entity", "maturity", "st
              "presents", "controls", "groups", "removed"}
 FORM_MATURITY = ["designed", "implemented"]
 STATE_KEYS = {"data", "note"}
-ELEMENT_KEYS = {"field", "field_pattern", "at_least", "shows", "when", "note"}
+ELEMENT_KEYS = {"field", "field_pattern", "at_least", "shows", "when", "when_rule", "note"}
 CONTROL_KEYS = {"control", "control_pattern", "at_least", "calls", "shown_when",
                 "shown_when_rule", "opens", "behaviour", "placement", "note"}
 GROUP_KEYS = {"group", "role", "contains", "note"}
@@ -1105,11 +1167,15 @@ GROUP_ROLES = ["header", "footer", "section", "table", "list", "toolbar", "menu"
 REMOVED_KEYS = {"control", "was", "verdict"}
 
 
-def anchor_or_family(line: dict, literal_key: str, pattern_key: str, where: str, err) -> str | None:
+def anchor_or_family(line: dict, literal_key: str, pattern_key: str, rule_key: str, where: str,
+                     err) -> str | None:
     """One line names ONE anchor or ONE family (issue #10), never both and never neither.
 
     A "pattern" without a wildcard is a literal wearing the wrong key, and would silently
     match nothing the literal key would have matched.
+
+    Round 37: one anchor may carry `at_least: 0` — it is there only sometimes — when the line says
+    in words when it is. See the TypeScript twin.
     """
     literal = _text(line.get(literal_key))
     pattern = _text(line.get(pattern_key))
@@ -1130,11 +1196,88 @@ def anchor_or_family(line: dict, literal_key: str, pattern_key: str, where: str,
     if "at_least" in line and (not integer or at_least < 0):
         err("malformed_at_least",
             f"{where}: `at_least` must be a non-negative integer, got `{json_schema.js_string(at_least)}`")
-    if "at_least" in line and not pattern:
+    zero = integer and at_least == 0
+    if "at_least" in line and not pattern and not zero:
         err("malformed_at_least",
-            f"{where}: `at_least` belongs to a family line (`{pattern_key}`) — a single anchor "
-            "is present or it is not")
+            f"{where}: `at_least` counts a family (`{pattern_key}`) — a single anchor takes only "
+            "`at_least: 0`, when it is there only sometimes")
+    if zero and not pattern and not _text(line.get(rule_key)):
+        err("malformed_at_least",
+            f"{where}: `at_least: 0` lets `{literal or ''}` be absent, and no `{rule_key}` says "
+            "when it is there")
     return literal or pattern or None
+
+
+# ── what a control calls, by state (round 37) ────────────────────────────────────────────────
+#
+# One button may call different operations: a form's «save» adds a record in one state and edits it
+# in another. `calls` as a list is a chain, so the only way to say it was to describe one screen as
+# two. Written as a map, `calls` says it state by state, in the names of `shown_when`; each value is
+# what `calls` holds elsewhere — an id, a chain or null. See the TypeScript twin.
+
+def chain_of(calls) -> list:
+    """The operations one spelling of `calls` names, in call order: an id is a chain of one, null none."""
+    if isinstance(calls, str):
+        return [calls] if calls else []
+    return [entry for entry in _list(calls) if isinstance(entry, str) and entry]
+
+
+def call_groups(calls) -> list:
+    """What a control calls, one (chain, states) per distinct chain. The states of a `calls` map that
+    share a chain are one entry; the states are None when `calls` is written once for every state."""
+    if not isinstance(calls, dict):
+        return [(chain_of(calls), None)]
+    groups: dict[tuple, list] = {}
+    for state in json_schema._keys(calls):
+        groups.setdefault(tuple(chain_of(calls[state])), []).append(state)
+    return [(list(chain), states) for chain, states in groups.items()]
+
+
+def in_states(states) -> str:
+    """How a finding names the states of a group: nothing when `calls` is written once for all."""
+    return f" in [{', '.join(states)}]" if states is not None else ""
+
+
+def _calls_problem(calls, what: str) -> str | None:
+    """What is wrong with one spelling of `calls` that is not a map, or None. `what` names it."""
+    if calls is None or isinstance(calls, str):
+        return None
+    if not isinstance(calls, list):
+        return f"{what} must be an operation id, a list of them in call order, or null"
+    if len(calls) < 2:
+        return (f"a {what} list names a chain of two or more operations — one is written as its id, "
+                "none as null")
+    if any(not isinstance(entry, str) or not entry for entry in calls):
+        return f"every entry of {what} must be an operation id"
+    return None
+
+
+def calls_problems(calls, shown_when) -> list:
+    """What is wrong with a control's `calls`, each problem on its own; a map is read by the states
+    of `shown_when`."""
+    if not isinstance(calls, dict):
+        problem = _calls_problem(calls, "`calls`")
+        return [] if problem is None else [problem]
+    problems = []
+    states = json_schema._keys(calls)
+    if len(states) < 2:
+        problems.append("a `calls` map names two or more states — a call that is the same in every "
+                        "state is written as itself")
+    if not isinstance(shown_when, list):
+        problems.append("a `calls` map is read by the states of `shown_when`, and the line has none")
+    else:
+        for state in states:
+            if state not in shown_when:
+                problems.append(f"`calls` names the state `{state}`, which `shown_when` does not list")
+        for state in shown_when:
+            if isinstance(state, str) and state not in calls:
+                problems.append(f"`calls` says nothing for the state `{state}` of `shown_when` — "
+                                "write it, even as null")
+    for state in states:
+        problem = _calls_problem(calls[state], f"`calls.{state}`")
+        if problem is not None:
+            problems.append(problem)
+    return problems
 
 
 # ── the card names the screen that calls it (round 31) ─────────────────────────────────────────
@@ -1264,7 +1407,19 @@ def validate_form(fm: dict, filename: str = "",
         for key in element:
             if key not in ELEMENT_KEYS:
                 err("unknown_field", f"presents[{index}]: `{key}` is not part of an element line")
-        field = anchor_or_family(element, "field", "field_pattern", f"presents[{index}]", err)
+        field = anchor_or_family(element, "field", "field_pattern", "when_rule", f"presents[{index}]", err)
+        # The words that say an element is there only sometimes belong to a line that lets it be
+        # absent; without the floor the line still requires it in every state, and the two contradict.
+        if "when_rule" in element:
+            floor = element.get("at_least")
+            if not _text(element["when_rule"]):
+                err("malformed_when_rule",
+                    f"presents[{index}]: `when_rule` is empty or not text — it says in words when the "
+                    "element is there")
+            elif _text(element.get("field")) and (isinstance(floor, bool) or floor != 0):
+                err("malformed_when_rule",
+                    f"presents[{index}]: `when_rule` says `{element['field']}` is there only "
+                    "sometimes, and without `at_least: 0` the line requires it")
         if field:
             if field in seen_fields:
                 err("duplicate_element", f"`{field}` appears more than once in presents")
@@ -1278,7 +1433,8 @@ def validate_form(fm: dict, filename: str = "",
         for key in control:
             if key not in CONTROL_KEYS:
                 err("unknown_field", f"controls[{index}]: `{key}` is not part of a control line")
-        name = anchor_or_family(control, "control", "control_pattern", f"controls[{index}]", err)
+        name = anchor_or_family(control, "control", "control_pattern", "shown_when_rule",
+                                f"controls[{index}]", err)
         if name:
             if name in seen_controls:
                 err("duplicate_control", f"`{name}` appears more than once in controls")
@@ -1291,37 +1447,22 @@ def validate_form(fm: dict, filename: str = "",
         # round 27 the chain it runs, in call order: a draft's «save as plan» renames it, then
         # publishes it. A list of one is a string wearing brackets (the round 18 reason for
         # `from`); an empty list says nothing that `null` would not; an entry that is not an id
-        # names no card at all.
+        # names no card at all. Round 37: or a map of screen state → one of these, for a control
+        # that calls different operations in different states.
         calls = control.get("calls")
-        if calls is not None and not isinstance(calls, str):
-            if not isinstance(calls, list):
-                err("malformed_calls",
-                    f"controls[{index}]: `calls` must be an operation id, a list of them in call "
-                    "order, or null")
-            elif len(calls) < 2:
-                err("malformed_calls",
-                    f"controls[{index}]: a `calls` list names a chain of two or more operations "
-                    "— one is written as its id, none as null")
-            elif any(not isinstance(entry, str) or not entry for entry in calls):
-                err("malformed_calls",
-                    f"controls[{index}]: every entry of `calls` must be an operation id")
+        for problem in calls_problems(calls, control.get("shown_when")):
+            err("malformed_calls", f"controls[{index}]: {problem}")
         # Round 29 (issue #13): with cards in the validated set, every operation `calls` names is
         # looked up among them — the `opens` ↔ contracts cross-check, one kind over. `None` (no
         # cards in the set) switches it off. See the TypeScript twin.
-        if known_cards is not None:
-            if isinstance(calls, str) and calls:
-                chain = [calls]
-            elif isinstance(calls, list):
-                chain = [e for e in calls if isinstance(e, str) and e]
-            else:
-                chain = []
+        for chain, states in call_groups(calls) if known_cards is not None else []:
             # Round 31: the card that is there describes this screen and names this control — a
             # control named as one anchor; a family (`control_pattern`) has no one name to write.
             screen = _text(fm.get("screen"))
             literal = _text(control.get("control"))
             compared = bool(screen and literal and cards_by_id is not None)
             for step, op in enumerate(chain):
-                where = f" (step {step + 1} of {len(chain)})" if len(chain) > 1 else ""
+                where = (f" (step {step + 1} of {len(chain)})" if len(chain) > 1 else "") + in_states(states)
                 if op not in known_cards:
                     warn("form_calls_undescribed",
                          f"control `{name or ''}` calls `{op}`{where}, which no card in this set describes")
