@@ -18,7 +18,7 @@ python validate.py --conformance      # run the conformance corpus
 python validate.py ../../examples     # validate real cards
 ```
 
-`check.py` implements the five checks that compare cards and form contracts against a repository:
+`check.py` implements the six checks that compare cards and form contracts against a repository:
 
 - **check 1 — no wild endpoints**, against a
   [route inventory](../../schema/route-inventory.schema.json) the repository produces;
@@ -30,10 +30,13 @@ python validate.py ../../examples     # validate real cards
 - **check 5 — the form matches its contract**, against a
   [form inventory](../../schema/form-inventory.schema.json) recorded from the rendered screens —
   and, since 1.9.0, what pressing a control sent, where the inventory records it — a mismatch
-  fails the run when the config says `calls_mismatch: error` (1.10.0).
+  fails the run when the config says `calls_mismatch: error` (1.10.0);
+- **check 6 — a screen or a reason**: a card that describes no screen is named, unless a rule of the
+  config's `no_screen` says why (1.13.0).
 
 A config with `checks:` runs exactly the checks it names (SPEC §7.6). Without it, checks 1–4 run,
-and check 5 runs when the config declares `forms:` (SPEC §7.5).
+check 5 runs when the config declares `forms:` (SPEC §7.5), and check 6 when it declares
+`no_screen:` (SPEC §7.7).
 
 ```bash
 python check.py ../../tests/fixtures/library-service/usedesign.config.yaml

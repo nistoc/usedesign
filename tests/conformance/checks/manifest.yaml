@@ -1030,3 +1030,165 @@ cases:
       An operation no card describes, under `calls_mismatch: error`: still a warning. It is about a
       card that is missing, not about what the control sends; the key covers `form_calls_mismatch`
       only.
+
+  # ── Round 37: what is not there, and why (§7.1, §7.2, §7.6, §7.7) ─────────────────────────────
+  - dir: form-floor-zero-state-missing
+    check: 5
+    expect: pass
+    codes: []
+    warnings: [form_state_missing]
+    absent_warnings: [optional_never_rendered]
+    warning_messages: ["`tag-*` may be shown in state `archived` (`at_least: 0`)", "control `tag-remove-*` may be shown in state `archived`"]
+    summary: { unrendered: 3, differing: 0 }
+    note: >-
+      A line with a floor of nought in a state never rendered. Up to 1.12 it was told it "is
+      required" there and failed the run: 20 of the 73 findings of a desktop application's first
+      run. `form-family-state-missing` keeps the error for a floor of one. `archive-note` is in no
+      state at all, and only of a state nobody rendered: that is said once, as the missing state.
+  - dir: form-optional-element
+    check: 5
+    expect: pass
+    codes: []
+    absent_warnings: [optional_never_rendered, form_state_missing, undescribed_element]
+    summary: { unrendered: 0, differing: 0 }
+    note: >-
+      One element and one control with `at_least: 0`, absent from one of their states. An
+      implementation that reads the floor on a family alone reports `element_missing` and
+      `control_missing` here.
+  - dir: form-optional-out-of-state
+    check: 5
+    expect: fail
+    codes: [control_out_of_state]
+    warnings: [field_out_of_state]
+    absent_warnings: [undescribed_element]
+    note: >-
+      The states of an optional line still bound it. An implementation that skips a line whose floor
+      is nought passes this.
+  - dir: form-optional-never-rendered
+    check: 5
+    expect: pass
+    codes: []
+    warnings: [optional_never_rendered]
+    warning_messages: ["`save-error` may be absent (`at_least: 0`) and appears in no state at all", "control `undo` may be absent"]
+    note: >-
+      An optional anchor nobody ever rendered. A warning, not silence: otherwise `at_least: 0` would
+      hide a typo in a name, as the star did.
+  - dir: form-rule-beside-states-stays-strict
+    check: 5
+    expect: fail
+    codes: [control_missing]
+    note: >-
+      The rule in words alone does not make a control optional. An implementation that reads
+      `shown_when_rule` as "optional" weakens contracts written before round 37 in silence.
+  - dir: form-calls-by-state
+    check: 5
+    expect: pass
+    codes: []
+    absent_warnings: [form_calls_mismatch, form_calls_undescribed, form_recorded_call_undescribed]
+    summary: { calls_stated: 1, calls_compared: 1, calls_named_stated: 1, calls_named_compared: 1 }
+    note: >-
+      `calls` by state, matched in each. The control is counted once, however many states it names.
+      An implementation that judges the first operation of every entry against the whole of
+      `shown_when` reports a conflict here.
+  - dir: form-calls-by-state-swapped
+    check: 5
+    expect: pass
+    codes: []
+    warnings: [form_calls_mismatch]
+    note: >-
+      The operations of `adding` and `editing` changed places. An implementation that pools the
+      entries of the map finds every id it expects and stays silent.
+  - dir: form-calls-by-state-conflict
+    check: 5
+    expect: fail
+    codes: [shown_when_conflicts_transition]
+    note: >-
+      An entry of the map against the card's `data_transition.from`. The state judged is the entry's
+      own, so `adding` conflicts; the same operation under `editing` would not.
+  - dir: form-calls-by-state-undescribed
+    check: 5
+    expect: pass
+    codes: []
+    warnings: [form_calls_undescribed]
+    warning_messages: ["`sample.record.publish` (step 2 of 2) in [editing]"]
+    note: >-
+      An operation of one entry without a card. The finding names the states that call it: with
+      several operations under one button, the id alone does not say which press.
+  - dir: form-unrendered-apart
+    check: 5
+    expect: fail
+    codes: [form_state_missing, element_missing, control_missing]
+    summary: { unrendered: 2, differing: 2 }
+    note: >-
+      What nobody rendered and what was rendered otherwise, counted apart. In a run over an old
+      inventory 322 of 345 errors were states and screens never rendered, and the 23 that were about
+      the screen stood among them.
+  - dir: step-unproven-together
+    check: 2
+    expect: fail
+    codes: [report_missing]
+    warnings: [step_unproven]
+    warning_messages: ["sample.record.seal: steps `s1-found`, `s2-draft` have no test and no declared gap"]
+    note: >-
+      Two steps of one card without a test, in one finding that names both. No report is given, so
+      the finding is a warning, and check 2 says it did not run.
+  - dir: ipc-clean
+    check: 1
+    expect: pass
+    codes: []
+    absent_warnings: [dead_exclusion]
+    summary: { served_commands: 3, declared_commands: 2, served: 0, declared: 0, excluded: 1 }
+    note: >-
+      Two commands of a desktop application, described and registered, and a third excluded with its
+      reason. Commands are counted apart from routes. On 1.12 the inventory's method is unknown and
+      the cards declare nothing.
+  - dir: ipc-wild
+    check: 1
+    expect: fail
+    codes: [wild_endpoint]
+    note: >-
+      `close_record` is registered and no card describes it: an operation a window can call and
+      nobody wrote down.
+  - dir: ipc-phantom
+    check: 1
+    expect: fail
+    codes: [phantom_route]
+    note: >-
+      A card names `close_record`, and the application registers no such command — renamed in code,
+      or never written.
+  - dir: ipc-without-command
+    check: 1
+    expect: fail
+    codes: [incomplete_ipc_interface]
+    note: >-
+      `transport: ipc` without `command`. Passed over in silence, the operation would never be
+      compared, as an `http_rest` interface without a path.
+  - dir: screens-explained
+    check: 6
+    expect: pass
+    codes: []
+    absent_warnings: [operation_without_screen, dead_no_screen]
+    summary: { cards: 3, described: 1, explained: 2, unexplained: 0 }
+    note: >-
+      One card with a screen, two without, each with a reason: a rule over ids and a rule for one.
+  - dir: screens-unexplained
+    check: 6
+    expect: pass
+    codes: []
+    warnings: [operation_without_screen]
+    absent_warnings: [dead_no_screen]
+    warning_messages: ["sample.record.expire: describes no screen"]
+    summary: { cards: 3, described: 1, explained: 1, unexplained: 1 }
+    note: >-
+      `sample.record.expire` has no screen and no rule: its author may not have reached the screen,
+      or nobody may ever press it, and the two read alike. A warning, never an error.
+  - dir: screens-dead-rule
+    check: 6
+    expect: pass
+    codes: []
+    warnings: [dead_no_screen]
+    absent_warnings: [operation_without_screen]
+    warning_messages: ["`sample.record.seal` explains no operation without a screen"]
+    note: >-
+      The rule outlived its reason: the card describes a screen now. Left in place it would go on
+      saying nobody presses the button.

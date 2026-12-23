@@ -271,10 +271,14 @@ function renderDoc() {
         (spec && spec.note ? '<div class="meta">' + spec.note + '</div>' : '') + '</div>';
   }
   const familyMeta = (p) => p === undefined ? '' : ' <span class="meta">· семейство, не меньше ' + (p === null ? 1 : p) + '</span>';
+  // calls is an id, a chain, or — since round 37 — a map of screen state → one of these.
+  const callsText = (v) => v === null || v === undefined ? 'null' : Array.isArray(v) ? v.join(' → ') :
+    typeof v === 'object' ? Object.keys(v).map((s) => s + ': ' + callsText(v[s])).join(' · ') : v;
   h += '<dl class="kv"><dt>presents — что человек обязан видеть</dt></dl>';
   for (const p of c.presents || [])
     h += '<div class="item" data-item="presents"><div class="name">' + (p.field || p.field_pattern) +
       (p.field_pattern ? familyMeta(p.at_least === undefined ? null : p.at_least) : '') +
+      (p.when_rule ? ' <span class="meta">· когда: ' + p.when_rule + '</span>' : '') +
       (p.when ? ' <span class="meta">· ' + p.when.join(', ') + '</span>' : '') +
       '</div><div class="shows">' + p.shows + '</div>' + (p.note ? '<div class="meta">' + p.note + '</div>' : '') + '</div>';
   if ((c.controls || []).length) {
@@ -283,7 +287,7 @@ function renderDoc() {
       h += '<div class="item" data-item="control"><div class="name">' + (k.control || k.control_pattern) +
         (k.control_pattern ? familyMeta(k.at_least === undefined ? null : k.at_least) : '') +
         (k.shown_when ? ' <span class="meta">· ' + k.shown_when.join(', ') + '</span>' : '') + '</div>' +
-        (k.calls ? '<div class="meta">calls: ' + (Array.isArray(k.calls) ? k.calls.join(' → ') : k.calls) + '</div>' : '') +
+        (k.calls ? '<div class="meta">calls: ' + callsText(k.calls) + '</div>' : '') +
         (k.opens ? '<div class="meta">opens: ' + k.opens + '</div>' : '') +
         (k.shown_when_rule ? '<div class="meta">когда: ' + k.shown_when_rule + '</div>' : '') +
         (k.behaviour ? '<div class="meta">' + k.behaviour + '</div>' : '') + '</div>';
@@ -354,12 +358,15 @@ function renderWire() {
     const n = names.filter((x) => globMatch(pattern, x)).length;
     return n >= floor ? badge('ok', 'есть ×' + n) : badge('todo', 'нет в коде' + (n ? ' (×' + n + ' из ' + floor + ')' : ''));
   };
+  // Один якорь с at_least: 0 (раунд 37) бывает не всегда: его отсутствие — не долг кода.
+  const anchorVerdict = (line, there) =>
+    there ? badge('ok', 'есть') : line.at_least === 0 ? badge('ok', 'бывает не всегда') : badge('todo', 'нет в коде');
   const fieldBox = (p) => {
     if (p.when && !p.when.includes(state)) return '';
     const key = keyOfField(p);
     const v = !now ? '' : p.field_pattern
       ? familyVerdict(p.field_pattern, p.at_least === undefined ? 1 : p.at_least, now.fields)
-      : now.fields.includes(p.field) ? badge('ok', 'есть') : badge('todo', 'нет в коде');
+      : anchorVerdict(p, now.fields.includes(p.field));
     return '<div class="el' + (p.field_pattern ? ' family' : '') + '" data-item="wire-field" data-anchor="' + key + '"><div class="name">' + key + v + '</div><div class="shows">' + p.shows + '</div></div>';
   };
   const controlChip = (k) => {
@@ -367,7 +374,7 @@ function renderWire() {
     const key = keyOfControl(k);
     const v = !now ? '' : k.control_pattern
       ? familyVerdict(k.control_pattern, k.at_least === undefined ? 1 : k.at_least, now.controls)
-      : now.controls.includes(k.control) ? badge('ok', 'есть') : badge('todo', 'нет в коде');
+      : anchorVerdict(k, now.controls.includes(k.control));
     return '<span class="ctl' + (k.shown_when ? '' : ' rule') + (k.control_pattern ? ' family' : '') + '" data-item="wire-control" data-anchor="' + key + '">' + key + v + '</span>';
   };
   const member = (name) =>

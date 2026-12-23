@@ -1,0 +1,21 @@
+{
+  "usedesign_inventory": 1,
+  "produced_by": "runtime dump — the names the command registry holds",
+  "routes": [
+    {
+      "method": "IPC",
+      "path": "rename_record",
+      "source": "src/commands.rs"
+    },
+    {
+      "method": "IPC",
+      "path": "close_record",
+      "source": "src/commands.rs"
+    },
+    {
+      "method": "IPC",
+      "path": "window_ready",
+      "source": "src/commands.rs"
+    }
+  ]
+}

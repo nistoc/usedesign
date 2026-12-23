@@ -1,6 +1,6 @@
-# Operation Card — Specification v1.12
+# Operation Card — Specification v1.13
 
-> **Status:** v1.12 — v1.0 declared 2026-09-13, rounds 26–36 added to it without breaking it, and
+> **Status:** v1.13 — v1.0 declared 2026-09-13, rounds 26–37 added to it without breaking it, and
 > v1.6 wrote down how its text is read (§6); §8 says what the number promises. This document
 > defines the Operation Card format: a single description of one operation that several
 > consumers — UI, data model, external contracts, service-to-service contracts, tests and
@@ -512,16 +512,22 @@ interfaces:
   rest: { transport: http_rest, method, path, headers_required[], responses[],
           contract_version: <media type>, source }
   rpc:  { transport: json_rpc, tool, scope_required, source }
-  ui:   { transport: ui, screen, control, covers_steps[], covers_outcomes{}, source }
+  ipc:  { transport: ipc, command, source }
+  ui:   { transport: ui, screen, control, covers_steps[], covers_outcomes{}, before, source }
   ui-<caller>: { the same shape — one entry per calling screen when several call the operation }
 ```
 
 At least one interface is required. Each interface declares its `transport`
-(`http_rest` · `json_rpc` · `in_process` · `ui`) — without it, `on_violation.http` is meaningless
-for protocols whose errors are numeric RPC codes.
+(`http_rest` · `json_rpc` · `in_process` · `ipc` · `ui`) — without it, `on_violation.http` is
+meaningless for protocols whose errors are numeric RPC codes.
 
 `ui.covers_steps` is the mechanism that makes UI/API drift visible: if a screen claims to cover a
 step that does not exist, the checker fails.
+
+`ipc` is a command one process of an application calls in another (round 37): a window of a
+desktop application asks the process beside it, and there is no HTTP. `command` is the name it is
+registered under, and check 1 compares it with what the application registers (§7). `in_process`
+stays the word for a call that has no such name.
 
 **One operation, several screens.** The map is open: `rest`, `rpc` and `ui` are the usual names,
 not the only ones. When several screens call one operation, each gets its own entry — `ui`,
@@ -837,9 +843,47 @@ covers_outcomes:
 Round 36 measured the catalogue of round 35: 23 outcomes written as null, in 9 cards. 10 said in
 prose why the screen stays silent — 6 a refusal swallowed, 1 nothing to show, and 3 waiting for
 a decision nobody had made yet; 13 gave no reason the round could check, 9 of them no word at
-all, and of those 9, 3 cannot come and belong to `unreachable`. So `silent` fits 7 of the 23, the
-silences someone chose. The 3 that waited are why null stays as it is: written as `silent`, they
-would have answered a question for whoever had not answered it.
+all. The 3 that waited are why null stays as it is: written as `silent`, they would have answered
+a question for whoever had not answered it.
+
+This section first said that `silent` fits 7 of the 23 and that 3 cannot come at all. Both numbers
+were read off the prose, and the code of the screens corrected them in December 2026: 17 were
+places where the screen should have said something and did not, 5 were silences someone had
+chosen, and 1 its owner decided then. So `silent` fits 6 of the 23, and none is `unreachable`. A
+null turned out to be a question about the screen three times out of four.
+
+**What the screen showed before the press (round 37).** An outcome can come and the screen can go
+on saying what it said: a task is handed over, and the status line still reads «ready to hand
+over». Null would say that the screen shows nothing, and a pair would say that the user reads the
+line; both are true and neither says that it was there already. `before`, beside
+`covers_outcomes`, holds what the screen shows before the press, in the places where the outcomes
+will be told:
+
+```yaml
+ui:
+  transport: ui
+  screen: TaskPanel
+  control: button[data-action="hand"]
+  before:
+    shows: The task is ready to hand over
+    where: "[data-field=status]"
+  covers_outcomes:
+    handed:
+      shows: The task is ready to hand over       # outcome_unchanged
+      where: "[data-field=status]"
+    not_found:
+      shows: This task is gone
+      where: "[data-field=status]"
+```
+
+- `before` is a pair `{shows, where, note?}`, or a list of two or more. It stands on the interface
+  and not on each outcome, since the screen before the press is one for all of them.
+- An outcome whose **every** line was already there is `outcome_unchanged`, a warning: the user
+  cannot tell that anything happened. One new line is enough. Lines are compared as between
+  outcomes — the words of a pair, or the kept quoted words of a text value — and `where` is not
+  compared; a text value that quotes nothing has nothing to compare.
+- A screen that stays as it was on purpose is written as `silent`, with its reason.
+- Anything else in `before`, or `before` without a `covers_outcomes` map, is `malformed_before`.
 
 **`responses[]` is every status the operation can return** — success, each outcome, and every
 code named by an `on_violation`. Not "the interesting ones": a list that is allowed to be partial
@@ -1064,9 +1108,9 @@ and `*` in a family pattern (§7.5) runs to no line terminator.
 
 ## 7. The checks
 
-The format only pays for itself with an automated checker. There are five checks: check 4 is §7.4,
-check 5 is §7.5, and §7.6 says which of them a repository runs. The first three are invariants
-(§7.1–7.3):
+The format only pays for itself with an automated checker. There are six checks: check 4 is §7.4,
+check 5 is §7.5, check 6 is §7.7, and §7.6 says which of them a repository runs. The first three
+are invariants (§7.1–7.3):
 
 1. **No wild endpoints** — every route in the code is declared by some card.
    The checker does not read the code to learn this. The checked repository states what it
@@ -1088,6 +1132,12 @@ check 5 is §7.5, and §7.6 says which of them a repository runs. The first thre
    contract-first flow, counted separately in the summary; otherwise `phantom_route`, an error.
    A check that is red by construction gets ignored, and the real phantom then arrives in a
    report nobody reads.
+   An application without HTTP states its commands the same way (round 37): an inventory entry
+   `{ method: IPC, path: <the command's name> }` is held against the `command` of the cards'
+   `ipc` interfaces (§5.7) by the rules above, exclusions with `method: IPC` included, and the
+   summary counts commands apart from routes. An `ipc` interface without `command` is
+   `incomplete_ipc_interface`, as an `http_rest` one without a path is
+   `incomplete_rest_interface`.
 2. **No unproven steps** — every step is covered by at least one test that **exists, ran, passed
    and was not skipped**, or appears in `coverage_gaps`. A step a variant inherits (§5.2e) is
    covered by the original's own passing tests, and only once the variant is wired. A step with
@@ -1100,6 +1150,9 @@ check 5 is §7.5, and §7.6 says which of them a repository runs. The first thre
    absent test: it keeps its name in every report, so name-matching alone would confirm a step
    nobody has exercised in months. Without a report, this check is reported as **not run**, never
    as passed, and the step-level finding degrades to a warning.
+   The unproven steps of one card are one finding, `step_unproven`, that names them all (round 37):
+   24 cards written ahead of their tests printed 97 lines, and the 11 about what the user reads
+   stood among them.
    A test id is matched **exactly** — as `classname.name`, or as the bare `name` — before any
    shape heuristic (`file:name`, `Class.method`) is tried. Issue #9 measured the cost of the other
    order: a heuristic consulted first split every name containing a colon at that colon, and a
@@ -1200,6 +1253,8 @@ removed:
 | Finding | Means |
 |---|---|
 | `element_missing` / `control_missing` | the contract is ahead of the code — the product's TODO list, printed by every build |
+| `form_state_missing` | a line names a state the inventory never rendered, so nothing was compared there. A warning for a line with `at_least: 0`, which requires nothing in any state (round 37) |
+| `optional_never_rendered` (warning) | an anchor with `at_least: 0` is in no state at all — a name misspelt would read the same (round 37) |
 | `control_out_of_state` | a control leaked outside its `shown_when` |
 | `field_out_of_state` (warning) | an element with a `when` is rendered in a state outside it — the same leak for elements, checked since round 26; a warning because it is a new check over a field 1.0 already had (§8) |
 | `removed_control_present` | a control the owner removed came back |
@@ -1247,6 +1302,25 @@ does not show. Every operation of the chain must still be described by a card;
 more operations: a list of one is a string wearing brackets (the round 18 reason for refusing a
 one-element `from` set), an empty list says nothing `null` would not, and an entry that is not
 an id names no card — all three are `malformed_calls`.
+
+**One button, different operations** (round 37). A form's «save» adds a record in one state and
+edits it in another. A list would call that a chain, so the only way to write it was to describe
+one screen as two. `calls:` may name the operation state by state:
+
+```yaml
+  - control: save
+    shown_when: [adding, editing, reading]
+    calls:
+      adding: demo.record.add
+      editing: [demo.record.revise, demo.record.publish]
+      reading: null
+```
+
+The keys are the states of `shown_when`, every one of them and no other, two or more; a value is
+what `calls` holds elsewhere. Anything else is `malformed_calls`: a state misspelt, or left out,
+must not read as "calls nothing". Every rule about `calls` then reads each entry in its own
+states — the shown_when rule, the card that describes the operation, the screen it names, and what
+pressing the control sent — and a finding names those states. The summary counts the control once.
 
 **Grouping by purpose.** A contract may carry `groups:` — how the owner groups the screen:
 headers, footers, tables, toolbars, menus, and which elements and controls sit in each. Array
@@ -1422,6 +1496,47 @@ presents:
     at_least: 1
 ```
 
+A line whose floor is `0` requires nothing, in a state the inventory never rendered as in any other.
+Until round 37 it was told there that the family "is required", an error: 20 of the 73 findings of a
+desktop application's first run. Such a state is still named, as a warning — a state misspelt reads
+the same — and a line with a floor of one or more keeps the error.
+
+**There only sometimes** (round 37). A refusal under a form, an «undo» after the first change: one
+element, there in some moments of a state and not in others. The format had no word for it, and the
+same application wrote 51 such elements as families — `save-error*` for `save-error`. The star costs
+twice: a name misspelt still matches something or nothing, both honest for a family that may be
+empty, and a family's `calls` are compared with nothing. A single anchor may carry `at_least: 0`
+when the line says in words when it is there — `when_rule` for an element, `shown_when_rule` for a
+control:
+
+```yaml
+presents:
+  - field: save-error
+    at_least: 0
+    when_rule: after a save the server refused, until the next key press
+    shows: why the record was not saved
+    when: [editing]
+controls:
+  - control: undo
+    at_least: 0
+    shown_when: [editing]
+    shown_when_rule: after the first change
+    calls: demo.record.undo
+```
+
+Its absence is then no finding, its states still bound it — outside them it is
+`field_out_of_state` or `control_out_of_state` — and a control's `calls` are compared like any
+other's. An anchor that no state rendered at all is `optional_never_rendered`, a warning. The
+checker does not read the rule; it refuses a line without one, or `at_least: 0` would be the cheapest
+way to silence a missing element. `shown_when_rule` without `at_least: 0` relaxes nothing, as before.
+
+**What was never rendered, counted apart** (round 37). An inventory older than the contracts, or one
+that covers half the states, mixes two kinds of finding: a state nobody rendered, which is work for
+whoever produces the inventory, and a state that was rendered otherwise, which is about the screen.
+In one such run 322 of 345 errors were of the first kind. When there is any, check 5 prints a line
+of its own: `unrendered: N finding(s) name a state or a screen the inventory never rendered, where
+nothing was compared; M differ from what it rendered`.
+
 **Screen states versus data states.** `shown_when` names states of the *screen*; a card's
 `data_transition.from` names a state of the *data*. When a screen has more states than the data
 does, the two cannot agree without one of them lying (issue #11): a create form has `absent`, then
@@ -1471,9 +1586,10 @@ compare against and stays silent on both; `check` with `cards:` is where the ful
 | `invalid_enum_value` | a group `role` or a contract `maturity` outside the vocabulary |
 | `literal_and_pattern` | one line names both an anchor and a family — two claims the inventory cannot tell apart |
 | `pattern_without_wildcard` | a family with no `*` — a literal wearing the wrong key |
-| `malformed_at_least` | the floor is not a non-negative integer, or sits on a single-anchor line |
+| `malformed_at_least` | the floor is not a non-negative integer; or a single anchor carries one other than `0`, or a `0` without the words that say when it is there (round 37) |
+| `malformed_when_rule` | `when_rule` is empty or not text, or stands on a single anchor without `at_least: 0` (round 37) |
 | `malformed_states` | `states` is not a map of screen state → `{ data }` |
-| `malformed_calls` | `calls` is not an id, a list of two or more ids in call order, or null — a list of one is a string wearing brackets (round 27) |
+| `malformed_calls` | `calls` is not an id, a list of two or more ids in call order, or null — a list of one is a string wearing brackets (round 27); or, as a map by state, it names other states than `shown_when`, fewer than two, or a value that is none of the three (round 37) |
 | `undescribed_form` (warning) | `opens` points at a contract outside the validated set — honest incompleteness, the counterpart of `undescribed_counterpart` |
 | `form_calls_undescribed` (warning) | validated together with cards, a `calls` entry names an operation no card in the set describes (round 29) |
 | `form_screen_not_in_card` / `form_control_not_in_card` (warning) | validated together with cards, a card that describes screens misspells the screen of a contract calling it, or misses the control (round 31; tools 1.7.1) |
@@ -1482,9 +1598,9 @@ compare against and stays silent on both; `check` with `cards:` is where the ful
 
 `checks: [5]` in the config limits which checks run: a config with `checks:` runs exactly the
 checks it names. Without the key, checks 1–4 run, and check 5 runs when the config declares
-`forms:` (§7.5). A frontend repository serves no routes and
-owns no tables; running checks 1–4 there would fail on inputs that cannot exist, and a check that
-always fails gets ignored — the report-mode lesson one level up. Scoping is declared in the
+`forms:` (§7.5), and check 6 when it declares `no_screen:` (§7.7). A frontend repository serves no
+routes and owns no tables; running checks 1–4 there would fail on inputs that cannot exist, and a
+check that always fails gets ignored — the report-mode lesson one level up. Scoping is declared in the
 config, visible in review; **within the declared scope, "cannot run" still means "not passed"**.
 
 The config's keys are enforced at load, not merely published in `config.schema.json`: a
@@ -1493,7 +1609,7 @@ meant to skip failed pointing at a different cause (issue #4). Both implementati
 unknown key, naming it and the known set. A value of another type than the schema gives its key —
 `cards: 5`, an `exclude` rule that is not a map, `evidence_horizon_days: "30"` — is refused the same
 way (tools 1.5.1), naming the key and the type it needs; `null` is an absent key. So is `checks: []`
-and a number outside 1–5 there: it ran no check and passed. So are the two keys that set how strict
+and a number outside 1–6 there: it ran no check and passed. So are the two keys that set how strict
 a finding is, `uncontracted_screens` and `calls_mismatch`, holding a word other than `warning` or
 `error` (tools 1.10.0): read by type alone, `Error` passed and meant `warning`, and the stricter
 setting a repository wrote was dropped without a word. The config is read as YAML 1.2, a key
@@ -1510,6 +1626,36 @@ contract turns into `form_calls_undescribed` — a fact about the checkout weari
 fact about the cards. Check 5 therefore says `no_cards_found` once, as a warning, before those
 consequences, and only when `cards:` was declared: a config without the key has nothing to
 find and earns no warning.
+
+### 7.7 Check 6 — a screen or a reason
+
+A card that describes no screen is held to nothing on the screen's side (§7.5), and two facts hide
+behind that silence: its author has not reached the screen yet, or no person will ever press it. A
+pilot kept the list of operations nobody can reach by a script of its own; of its 114 cards 65
+described a screen, 34 were called for a user by another service, and 15 said nothing (round 37). The
+config says why, by rule, as `exclude` says why a route is no operation:
+
+```yaml
+no_screen:
+  - operation: "*.on-behalf"
+    reason: Called by another service for the user; no person presses it.
+  - operation: demo.record.expire
+    reason: Runs by the night schedule.
+```
+
+`operation` is an id, or a pattern over ids read as a `cards:` file name is; `reason` is text and
+never empty, and a rule without one stops the run as any malformed config does. The check runs when
+`no_screen:` is written, even as `[]`, or when `checks:` names 6.
+
+| Finding | Means |
+|---|---|
+| `operation_without_screen` (warning) | the card has no interface with `transport: ui`, and no rule says why |
+| `dead_no_screen` (warning) | the rule explains no operation without a screen: the card describes one now, or the pattern is wrong |
+
+The summary says how many cards describe a screen, how many have none for a stated reason, and how
+many have neither. Neither finding is an error: an operation without a screen is a question for a
+person, not a contradiction in a card. A rule stands in the config and not in the card, so that one
+line answers for every twin of a kind.
 
 ## 8. Maturity of this specification
 
@@ -1552,6 +1698,7 @@ where the format broke:
 | 34 | **A finding a repository can make fail, and a count that reads right** — a pilot's frontend took round 33 into its gate and named two things: a reordered chain was a warning and `check` exited 0, so a gate that fails on the exit code passes it; and "compared for 4 of 265" read as 261 unpressed buttons that send a request, while M counts `calls: null` too. Checking the precedent for the first, `uncontracted_screens: Error` turned out to pass and mean `warning` | One optional config key, `calls_mismatch`, `warning` by default: `error` makes `form_calls_mismatch` an error, as `uncontracted_screens: error` does for its finding; `form_recorded_call_undescribed` stays a warning. The summary line keeps N and M and adds how many of the controls whose `calls` names an operation were compared. Both keys that set how strict a finding is refuse a word other than `warning` or `error` at load — a validator that accepted what the schema already forbade, a fix and not a rule change |
 | 35 | **What a screen cannot reach, and what it shows alike on purpose** — after round 30 a pilot's backend author asked why its catalogue reported 53 groups of outcomes when the cards' prose called 69 of the 180 outcomes in them unreachable from their screen; 12 of the groups had at most one reachable outcome left. The same author asked for a way to say that a group is shown alike on purpose | Two optional spellings (§5.7): a `covers_outcomes` pair may hold `unreachable` — the reason — and keep `shows` and `where` for the reader, compared with nothing; `same_line` on an interface names whole groups shown alike on purpose, each with a reason, and accepts a group only when it names exactly its outcomes. One new error, `malformed_same_line`, about the new field only; one warning, `same_line_unmatched`, for an entry that no group matches any more. An `unreachable` that is empty, has a key besides `shows`, `where` and `note`, or stands on one line of a list is `malformed_outcome_pair`. `validate` counts both on a line of its own when either is declared; a card without them validates as under 1.10 |
 | 36 | **What a screen keeps silent about on purpose** — the catalogue of round 35 still wrote 23 outcomes as null, in 9 cards: 10 said in prose why the screen stays silent, 3 of them waiting for a decision nobody had made, and 13 gave no reason the round could check — a reason in prose beside a warning that cannot carry it | One optional spelling (§5.7): a `covers_outcomes` pair may hold `silent` — the reason the screen shows nothing — and beside it only `note`; such an outcome is not `outcome_unshown` and is compared with nothing, and null stays the silence nobody has decided, with its warning. No new code: a `silent` that is empty, has a key besides `note` — `unreachable` among them — or stands on one line of a list is `malformed_outcome_pair`, and a `same_line` entry naming it is `malformed_same_line`. `validate` adds the count to its declared line when a run keeps an outcome silent; a card without `silent` validates as under 1.11 |
+| 37 | **A window without HTTP, and what is there only sometimes** — another product described a desktop application, 24 cards and 9 windows, and a pilot asked about the operations no button calls. The application wrote 51 of its 57 families as a star for one element that is not always there; its «save» calls different operations in different states; one outcome leaves the status line as it was before the press; a line that requires nothing was an error in 20 of 73 findings; 97 untested steps hid the 11 findings about words | Seven additions, all optional: `at_least: 0` on a single anchor with the words that say when, `when_rule` for an element (§7.5); `calls` as a map by state (§7.5); `before` on an interface and `outcome_unchanged` (§5.7); the transport `ipc` with `command`, compared by check 1 (§5.7, §7); check 6 with the config key `no_screen` (§7.7); a line that counts what was never rendered apart (§7.5); one `step_unproven` for a card (§7). New errors are about the new spellings only: `malformed_when_rule`, `malformed_before`, `incomplete_ipc_interface`. New warnings: `optional_never_rendered`, `outcome_unchanged`, `operation_without_screen`, `dead_no_screen`. `form_state_missing` on a line with `at_least: 0` is a warning now. Cards, contracts and configs without the new keys get no new finding |
 
 **Criterion for v1.0:** not "no more breakage" — untouched areas will always break something —
 but *a round that changes only optional fields, never required ones*. Rounds 9, 10 and 11 all

@@ -1,0 +1,52 @@
+{
+  "usedesign_form_inventory": 1,
+  "produced_by": "runtime dump — components rendered per state by a test",
+  "forms": [
+    {
+      "screen": "RecordCard",
+      "states": [
+        {
+          "state": "adding",
+          "fields": [
+            "record-name"
+          ],
+          "controls": [
+            "save"
+          ],
+          "calls": {
+            "save": [
+              "sample.record.revise",
+              "sample.record.publish"
+            ]
+          }
+        },
+        {
+          "state": "editing",
+          "fields": [
+            "record-name"
+          ],
+          "controls": [
+            "save"
+          ],
+          "calls": {
+            "save": [
+              "sample.record.add"
+            ]
+          }
+        },
+        {
+          "state": "reading",
+          "fields": [
+            "record-name"
+          ],
+          "controls": [
+            "save"
+          ],
+          "calls": {
+            "save": []
+          }
+        }
+      ]
+    }
+  ]
+}

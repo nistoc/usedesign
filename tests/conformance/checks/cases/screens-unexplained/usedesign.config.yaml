@@ -1,0 +1,7 @@
+usedesign_config: 1
+checks: [6]
+cards:
+  - cards/*.op.md
+no_screen:
+  - operation: "*.on-behalf"
+    reason: Called by the assistant's service for the user; no person presses it.

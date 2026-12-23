@@ -530,6 +530,7 @@
               "http_rest",
               "json_rpc",
               "in_process",
+              "ipc",
               "ui"
             ]
           },
@@ -559,6 +560,11 @@
           },
           "tool": {
             "type": "string"
+          },
+          "command": {
+            "description": "For `transport: ipc`: the name of the command a window calls in the process beside it. Check 1 compares it with the inventory's `IPC` entries (SPEC 7.1, round 37).",
+            "type": "string",
+            "minLength": 1
           },
           "scope_required": {
             "type": "string"
@@ -634,6 +640,35 @@
                 }
               ]
             }
+          },
+          "before": {
+            "description": "What the screen shows before the press, where the outcomes will be told: a pair {shows, where, note?}, or a list of two or more. An outcome of covers_outcomes whose every line was already there is outcome_unchanged, a warning: the user cannot tell that anything happened. Needs a covers_outcomes map (SPEC 5.7, round 37).",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["shows", "where"],
+                "additionalProperties": false,
+                "properties": {
+                  "shows": { "type": "string", "minLength": 1 },
+                  "where": { "type": "string", "minLength": 1 },
+                  "note": { "type": "string", "minLength": 1 }
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "object",
+                  "required": ["shows", "where"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "shows": { "type": "string", "minLength": 1 },
+                    "where": { "type": "string", "minLength": 1 },
+                    "note": { "type": "string", "minLength": 1 }
+                  }
+                }
+              }
+            ]
           },
           "same_line": {
             "description": "Groups of outcomes this screen shows alike on purpose. Each entry names one whole group of covers_outcomes — outcomes the screen shows — and why; outcomes_indistinguishable is then silent on that group, and validate counts it on its summary. A group that grows or splits is reported again, and so is the entry that named it (same_line_unmatched). An entry that names an outcome not shown, absent from the map, or already named in another entry is malformed_same_line (SPEC 5.7, round 35).",

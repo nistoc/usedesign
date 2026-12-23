@@ -3,7 +3,7 @@
  * usedesign — the command line.
  *
  *   usedesign validate <path…>     cards and contracts against the schema and the cross-card rules
- *   usedesign check <config>       checks 1–5 against the repository
+ *   usedesign check <config>       checks 1–6 against the repository
  *   usedesign scaffold | preview | gen openapi — see USAGE below
  *   usedesign conformance          the corpora this implementation must pass
  */
@@ -11,7 +11,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { readYaml } from "./readYaml.js";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { CHECKS, checkCoverage, checkForm, checkMaturity, checkRoutes, checkStorage } from "./checks.js";
+import { CHECKS, checkCoverage, checkForm, checkMaturity, checkRoutes, checkScreens, checkStorage } from "./checks.js";
 import { causeOf, codesOf, collectKeyed, errors, Finding, frontMatter, loadConfig, once, warnings, whyUnreadable } from "./core.js";
 import { runCardCorpus, runChecksCorpus } from "./conformance.js";
 import { planScaffold, unaccountedRoutes, writeScaffold } from "./scaffold.js";
@@ -34,7 +34,7 @@ const USAGE = `usedesign — one description per operation, checked against the 
 
 Usage:
   usedesign validate <path…>          validate cards and form contracts (files or directories)
-  usedesign check <config>            run checks 1–5 against a usedesign.config.yaml
+  usedesign check <config>            run checks 1–6 against a usedesign.config.yaml
   usedesign scaffold <openapi.json> --out <dir>
                                       draft a card shell per undescribed route
   usedesign preview <config> --out <file.html>
@@ -233,8 +233,8 @@ function commandCheck(configPath: string): number {
   if (inScope(1)) {
   const routes = checkRoutes(config, base);
   const s = routes.summary as Record<string, any>;
-  console.log(`inventory:  ${s["served"]} route(s) served${s["produced_by"] ? `, produced by ${s["produced_by"]}` : ""}`);
-  console.log(`cards:      ${s["declared"]} REST route(s) declared` + (s["designed_ahead"] ? `, ${s["designed_ahead"]} designed ahead of the code` : ""));
+  console.log(`inventory:  ${s["served"]} route(s) served${s["served_commands"] ? ` and ${s["served_commands"]} command(s)` : ""}${s["produced_by"] ? `, produced by ${s["produced_by"]}` : ""}`);
+  console.log(`cards:      ${s["declared"]} REST route(s)${s["declared_commands"] ? ` and ${s["declared_commands"]} command(s)` : ""} declared` + (s["designed_ahead"] ? `, ${s["designed_ahead"]} designed ahead of the code` : ""));
   console.log(`excluded:   ${s["excluded"]} route(s)`);
   for (const [pattern, count] of Object.entries(s["hidden_per_rule"] as Record<string, number>)) {
     console.log(`              ${pattern} → ${count}`);
@@ -299,7 +299,26 @@ function commandCheck(configPath: string): number {
           (f["calls_comparable"] ? "" : " — no cards to tell a read from a write, NOT COMPARED"),
       );
     }
+    // Round 37: what was never rendered, apart from what was rendered otherwise. A first run whose
+    // inventory covers half the states mixed the two in one count. Printed only when there is some.
+    if (f["unrendered"]) {
+      console.log(
+        `unrendered: ${f["unrendered"]} finding(s) name a state or a screen the inventory never rendered, where nothing was compared; ` +
+          `${f["differing"]} differ from what it rendered`,
+      );
+    }
     errorCount += summarise("check 5 (the form matches its contract)", form.findings);
+  }
+
+  // Check 6 is opt-in as check 5 is (round 37): naming it in `checks:` or writing `no_screen:`.
+  if (scope ? scope.includes(6) : (config as any).no_screen) {
+    const screens = checkScreens(config, base);
+    const p = screens.summary as Record<string, any>;
+    console.log(
+      `screens:    ${p["described"]} of ${p["cards"]} card(s) describe a screen, ` +
+        `${p["explained"]} have none for a stated reason, ${p["unexplained"]} have none and no reason`,
+    );
+    errorCount += summarise("check 6 (a screen or a reason)", screens.findings);
   }
 
   return errorCount > 0 ? 1 : 0;
@@ -376,7 +395,7 @@ function main(argv: string[]): number {
     return args.length === 0 ? 2 : 0;
   }
   if (args.includes("--version") || args.includes("-v")) {
-    console.log(`usedesign ${version()} (SPEC v1.12)`);
+    console.log(`usedesign ${version()} (SPEC v1.13)`);
     return 0;
   }
 

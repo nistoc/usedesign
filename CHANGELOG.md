@@ -11,6 +11,57 @@ in SPEC §8, where the round-by-round record is kept.
 Each date is the day the version reached npm, in UTC; the date of its tagged commit can differ by
 a day.
 
+## 1.13.0
+
+*Not published yet · SPEC v1.13 — round 37: a window without HTTP, and what is there only sometimes*
+
+Another product described a desktop application, 24 cards and 9 windows, and a pilot asked about the
+operations no button calls. Seven things the format could not say, or said wrongly (SPEC §5.7, §7,
+round 37). Cards, contracts and configs without the new keys get no new finding; three lines of
+output change for them, named below.
+
+Fixed:
+
+- A contract line with `at_least: 0` that names a state the inventory never rendered was
+  `form_state_missing`, an error saying the family "is required" there. It requires nothing in any
+  state. It is a warning now, and says that nothing was compared; a line with a floor of one or more
+  keeps the error.
+- The Python implementation ended in a traceback on a route inventory entry whose `path` or `method`
+  is null; it reads the entry as the TypeScript one does.
+
+Added:
+
+- One element or one control may be there only sometimes: `at_least: 0` on a single anchor, with
+  `when_rule` (an element) or `shown_when_rule` (a control) saying when. Its absence is no finding,
+  its states still bound it, and a control's `calls` are compared. An anchor no state rendered is
+  `optional_never_rendered`, a warning. `at_least: 0` without the words is `malformed_at_least`;
+  `when_rule` that is empty, or on a single anchor without `at_least: 0`, is `malformed_when_rule`.
+- `calls` may be a map of screen state to an id, a chain or null, for a button that calls different
+  operations in different states. Its keys are the states of `shown_when`, all of them and no other,
+  or it is `malformed_calls`. Every rule about `calls` reads each entry in its own states.
+- `before` beside `covers_outcomes`: what the screen shows before the press. An outcome whose every
+  line was already there is `outcome_unchanged`, a warning. Malformed, or without the map, it is
+  `malformed_before`.
+- Check 6, a screen or a reason: the config key `no_screen` says, by rule, why an operation has no
+  screen. `operation_without_screen` names a card with neither, `dead_no_screen` a rule that
+  explains nothing; both are warnings. The check runs when the key is written or `checks:` names 6.
+- The transport `ipc` with `command`, for a window that calls the process beside it. The route
+  inventory lists a command as `{ method: IPC, path: <its name> }`, and check 1 compares the two as it
+  compares routes. An `ipc` interface without `command` is `incomplete_ipc_interface`.
+
+Printed differently:
+
+- `step_unproven` is one finding for a card and names its steps, in `validate` and in check 2. With
+  one step the line is the one 1.12 printed; the count of findings falls where a card has several.
+- Check 5 adds the line `unrendered: N finding(s) name a state or a screen the inventory never
+  rendered, where nothing was compared; M differ from what it rendered`, only when there is any.
+
+SPEC §5.7 also corrects two numbers of round 36: `silent` fits 6 of the 23 outcomes measured there,
+not 7, and none of them is unreachable, not 3.
+
+The corpus has 18 new card cases and 18 new check cases. A check case may carry `warning_messages`,
+as a card case does.
+
 ## 1.12.0
 
 *2026-11-14 · SPEC v1.12 — round 36: what a screen keeps silent about on purpose*

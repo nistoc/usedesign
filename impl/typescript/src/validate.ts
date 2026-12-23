@@ -18,7 +18,7 @@ export const REPO = join(HERE, "..", "..", "..");
 const REQUIRED = ["id", "title", "actors", "maturity", "steps", "concurrency", "interfaces", "data", "provenance", "reversibility"];
 export const MATURITY = ["conceived", "designed", "implemented", "tested", "in_production", "deprecated"];
 const CONCURRENCY_MODES = ["etag_required", "etag_optional", "idempotency_by_header", "idempotency_by_formula", "none_by_design", "none_unexplained", "server_read_version"];
-const TRANSPORTS = ["http_rest", "json_rpc", "in_process", "ui"];
+const TRANSPORTS = ["http_rest", "json_rpc", "in_process", "ipc", "ui"];
 const TEST_LEVELS = ["unit", "integration", "ui", "contract"];
 export const GAP_KINDS = ["unwritten", "harness", "unreachable"];
 
@@ -97,7 +97,7 @@ const FORM_REQUIRED = ["usedesign_form", "id", "screen", "presents"];
 const FORM_KEYS = new Set(["usedesign_form", "id", "screen", "page", "entity", "maturity", "states", "presents", "controls", "groups", "removed"]);
 const FORM_MATURITY = ["designed", "implemented"];
 const STATE_KEYS = new Set(["data", "note"]);
-const ELEMENT_KEYS = new Set(["field", "field_pattern", "at_least", "shows", "when", "note"]);
+const ELEMENT_KEYS = new Set(["field", "field_pattern", "at_least", "shows", "when", "when_rule", "note"]);
 const CONTROL_KEYS = new Set(["control", "control_pattern", "at_least", "calls", "shown_when", "shown_when_rule", "opens", "behaviour", "placement", "note"]);
 const GROUP_KEYS = new Set(["group", "role", "contains", "note"]);
 const GROUP_ROLES = ["header", "footer", "section", "table", "list", "toolbar", "menu"];
@@ -122,11 +122,16 @@ const has = (object: object, key: string): boolean => Object.prototype.hasOwnPro
  * One line names ONE anchor or ONE family, never both and never neither. A family (issue #10)
  * is a pattern with `*`; a "pattern" without a wildcard is a literal wearing the wrong key,
  * and would silently match nothing the literal key would have matched.
+ *
+ * Round 37: one anchor may carry `at_least: 0` — it is there only sometimes — when the line says in
+ * words when it is. A desktop application's contracts wrote 51 such elements as families, `save*`
+ * for `save`: a star that hides a typo in the name, and a control whose `calls` nothing compares.
  */
 function anchorOrFamily(
   line: Record<string, any>,
   literalKey: string,
   patternKey: string,
+  ruleKey: string,
   where: string,
   err: (code: string, detail: string) => void,
 ): string | undefined {
@@ -143,10 +148,84 @@ function anchorOrFamily(
   if (atLeast !== undefined && (!Number.isInteger(atLeast) || atLeast < 0)) {
     err("malformed_at_least", `${where}: \`at_least\` must be a non-negative integer, got \`${atLeast}\``);
   }
-  if (atLeast !== undefined && !pattern) {
-    err("malformed_at_least", `${where}: \`at_least\` belongs to a family line (\`${patternKey}\`) — a single anchor is present or it is not`);
+  if (atLeast !== undefined && !pattern && atLeast !== 0) {
+    err("malformed_at_least", `${where}: \`at_least\` counts a family (\`${patternKey}\`) — a single anchor takes only \`at_least: 0\`, when it is there only sometimes`);
+  }
+  if (atLeast === 0 && !pattern && !text(line[ruleKey])) {
+    err("malformed_at_least", `${where}: \`at_least: 0\` lets \`${literal ?? ""}\` be absent, and no \`${ruleKey}\` says when it is there`);
   }
   return literal || pattern || undefined;
+}
+
+// ── what a control calls, by state (round 37) ───────────────────────────────────────────────
+//
+// One button may call different operations: a form's «save» adds a record in one state and edits it
+// in another. `calls` as a list is a chain, so the only way to say it was to describe one screen as
+// two. Written as a map, `calls` says it state by state, in the names of `shown_when`; each value is
+// what `calls` holds elsewhere — an id, a chain or null.
+
+/** The operations one spelling of `calls` names, in call order: an id is a chain of one, null none. */
+export function chainOf(calls: unknown): string[] {
+  if (typeof calls === "string") return calls ? [calls] : [];
+  return Array.isArray(calls) ? calls.filter((entry: unknown): entry is string => typeof entry === "string" && entry !== "") : [];
+}
+
+/** One chain a control runs: in which states — undefined when it is the same in every one. */
+export interface CallGroup {
+  chain: string[];
+  states: string[] | undefined;
+}
+
+/** What a control calls, one entry per distinct chain: the states of a `calls` map that share one are one entry. */
+export function callGroups(calls: unknown): CallGroup[] {
+  if (!isMap(calls)) return [{ chain: chainOf(calls), states: undefined }];
+  const groups = new Map<string, { chain: string[]; states: string[] }>();
+  for (const [state, value] of Object.entries(calls)) {
+    const chain = chainOf(value);
+    const key = JSON.stringify(chain);
+    const group = groups.get(key) ?? { chain, states: [] };
+    group.states.push(state);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** How a finding names the states of a group: nothing when `calls` is written once for every state. */
+export const inStates = (group: CallGroup): string => (group.states ? ` in [${group.states.join(", ")}]` : "");
+
+/** What is wrong with one spelling of `calls` that is not a map, or undefined. `what` names it in the finding. */
+function callsProblem(calls: unknown, what: string): string | undefined {
+  if (calls === undefined || calls === null || typeof calls === "string") return undefined;
+  if (!Array.isArray(calls)) return `${what} must be an operation id, a list of them in call order, or null`;
+  if (calls.length < 2) return `a ${what} list names a chain of two or more operations — one is written as its id, none as null`;
+  if (calls.some((entry: unknown) => typeof entry !== "string" || !entry)) return `every entry of ${what} must be an operation id`;
+  return undefined;
+}
+
+/** What is wrong with a control's `calls`, each problem on its own; a map is read by the states of `shown_when`. */
+function callsProblems(calls: unknown, shownWhen: unknown): string[] {
+  if (!isMap(calls)) {
+    const problem = callsProblem(calls, "`calls`");
+    return problem === undefined ? [] : [problem];
+  }
+  const problems: string[] = [];
+  const states = Object.keys(calls);
+  if (states.length < 2) problems.push("a `calls` map names two or more states — a call that is the same in every state is written as itself");
+  if (!Array.isArray(shownWhen)) {
+    problems.push("a `calls` map is read by the states of `shown_when`, and the line has none");
+  } else {
+    for (const state of states) {
+      if (!shownWhen.includes(state)) problems.push(`\`calls\` names the state \`${state}\`, which \`shown_when\` does not list`);
+    }
+    for (const state of shownWhen) {
+      if (typeof state === "string" && !has(calls, state)) problems.push(`\`calls\` says nothing for the state \`${state}\` of \`shown_when\` — write it, even as null`);
+    }
+  }
+  for (const [state, value] of Object.entries(calls)) {
+    const problem = callsProblem(value, `\`calls.${state}\``);
+    if (problem !== undefined) problems.push(problem);
+  }
+  return problems;
 }
 
 // ── the card names the screen that calls it (round 31) ──────────────────────────────────────
@@ -295,7 +374,15 @@ export function validateForm(
     for (const key of Object.keys(element)) {
       if (!ELEMENT_KEYS.has(key)) err("unknown_field", `presents[${index}]: \`${key}\` is not part of an element line`);
     }
-    const field = anchorOrFamily(element, "field", "field_pattern", `presents[${index}]`, err);
+    const field = anchorOrFamily(element, "field", "field_pattern", "when_rule", `presents[${index}]`, err);
+    // The words that say an element is there only sometimes belong to a line that lets it be absent;
+    // without the floor the line still requires it in every state, and the two contradict.
+    if ("when_rule" in element) {
+      if (!text(element["when_rule"])) err("malformed_when_rule", `presents[${index}]: \`when_rule\` is empty or not text — it says in words when the element is there`);
+      else if (text(element["field"]) && element["at_least"] !== 0) {
+        err("malformed_when_rule", `presents[${index}]: \`when_rule\` says \`${element["field"]}\` is there only sometimes, and without \`at_least: 0\` the line requires it`);
+      }
+    }
     if (field) {
       if (seenFields.has(field)) err("duplicate_element", `\`${field}\` appears more than once in presents`);
       seenFields.add(field);
@@ -309,7 +396,7 @@ export function validateForm(
     for (const key of Object.keys(control)) {
       if (!CONTROL_KEYS.has(key)) err("unknown_field", `controls[${index}]: \`${key}\` is not part of a control line`);
     }
-    const name = anchorOrFamily(control, "control", "control_pattern", `controls[${index}]`, err);
+    const name = anchorOrFamily(control, "control", "control_pattern", "shown_when_rule", `controls[${index}]`, err);
     if (name) {
       if (seenControls.has(name)) err("duplicate_control", `\`${name}\` appears more than once in controls`);
       seenControls.add(name);
@@ -322,30 +409,24 @@ export function validateForm(
     // the chain it runs, in call order: a draft's «save as plan» renames it, then publishes it.
     // A list of one is a string wearing brackets (the round 18 reason for `from`); an empty list
     // says nothing that `null` would not; an entry that is not an id names no card at all.
+    // Round 37: or a map of screen state → one of these, for a control that calls different
+    // operations in different states.
     const calls = control["calls"];
-    if (calls !== undefined && calls !== null && typeof calls !== "string") {
-      if (!Array.isArray(calls)) {
-        err("malformed_calls", `controls[${index}]: \`calls\` must be an operation id, a list of them in call order, or null`);
-      } else if (calls.length < 2) {
-        err("malformed_calls", `controls[${index}]: a \`calls\` list names a chain of two or more operations — one is written as its id, none as null`);
-      } else if (calls.some((entry: unknown) => typeof entry !== "string" || !entry)) {
-        err("malformed_calls", `controls[${index}]: every entry of \`calls\` must be an operation id`);
-      }
-    }
+    for (const problem of callsProblems(calls, control["shown_when"])) err("malformed_calls", `controls[${index}]: ${problem}`);
     // Round 29 (issue #13): with cards in the validated set, every operation `calls` names is looked
     // up among them — the `opens` ↔ contracts cross-check, one kind over. The typo is caught when
     // the contract is written, whether or not any screen renders it. `null` (no cards in the set,
     // a forms-only run in a frontend repository) switches it off.
-    if (knownCards !== null) {
-      const chain = typeof calls === "string" && calls ? [calls] : Array.isArray(calls) ? calls.filter((e: unknown) => typeof e === "string" && e) : [];
+    for (const group of knownCards !== null ? callGroups(calls) : []) {
+      const { chain } = group;
       // Round 31: the card that is there describes this screen and names this control — a control
       // named as one anchor; a family (`control_pattern`) has no one name for a card to write.
       const screen = text(fm["screen"]);
       const literal = text(control["control"]);
       const compared = !!(screen && literal && cardsById);
       for (const [step, id] of chain.entries()) {
-        const where = chain.length > 1 ? ` (step ${step + 1} of ${chain.length})` : "";
-        if (!knownCards.has(id)) {
+        const where = (chain.length > 1 ? ` (step ${step + 1} of ${chain.length})` : "") + inStates(group);
+        if (!knownCards!.has(id)) {
           warn("form_calls_undescribed", `control \`${name ?? ""}\` calls \`${id}\`${where}, which no card in this set describes`);
           continue;
         }
@@ -544,6 +625,11 @@ const SAME_LINE_KEYS = new Set(["outcomes", "reason"]);
 // null, and its warning is what remembers the question.
 const SILENT_KEYS = new Set(["silent", "note"]);
 
+// Round 37, from a desktop application's cards: an outcome came, and the status line went on saying
+// what it had said before the press. The card could write null, which says the screen shows nothing,
+// or quote the line, which says the user reads it; neither says that it was there already. The screen
+// before the press is one for every outcome, so `before` stands on the interface, beside the map.
+
 /** What cards declared on purpose, counted across a run (rounds 35 and 36): the summary prints them. */
 export interface Declared {
   unreachable: number;
@@ -605,12 +691,31 @@ function pairProblem(value: unknown): string | undefined {
     if (has(pair, "silent")) {
       return "has `silent` on one of its lines — an outcome the screen stays silent about is one pair, not a line of a list";
     }
-    const extra = Object.keys(pair).find((key) => !PAIR_KEYS.has(key));
-    if (extra !== undefined) return `has a pair with \`${extra}\` — a pair holds \`shows\`, \`where\` and \`note\``;
-    for (const key of ["shows", "where"]) {
-      if (!text(pair[key])) return `has a pair whose \`${key}\` is missing, empty or not text`;
-    }
-    if (has(pair, "note") && !text(pair.note)) return "has a pair whose `note` is empty or not text";
+    const problem = lineProblem(pair);
+    if (problem !== undefined) return problem;
+  }
+  return undefined;
+}
+
+/** What is wrong with one pair {shows, where, note?}, or undefined. */
+function lineProblem(pair: Record<string, any>): string | undefined {
+  const extra = Object.keys(pair).find((key) => !PAIR_KEYS.has(key));
+  if (extra !== undefined) return `has a pair with \`${extra}\` — a pair holds \`shows\`, \`where\` and \`note\``;
+  for (const key of ["shows", "where"]) {
+    if (!text(pair[key])) return `has a pair whose \`${key}\` is missing, empty or not text`;
+  }
+  if (has(pair, "note") && !text(pair.note)) return "has a pair whose `note` is empty or not text";
+  return undefined;
+}
+
+/** What is wrong with an interface's `before` (round 37), or undefined: a pair, or a list of two or more. */
+function beforeProblem(value: unknown): string | undefined {
+  if (!Array.isArray(value) && !isMap(value)) return "is written as neither a pair {shows, where} nor a list of pairs";
+  if (Array.isArray(value) && value.length < 2) return "is a list of fewer than two pairs — one line is written as the pair itself";
+  for (const pair of Array.isArray(value) ? value : [value]) {
+    if (!isMap(pair)) return "is a list with an entry that is not a pair {shows, where}";
+    const problem = lineProblem(pair);
+    if (problem !== undefined) return problem;
   }
   return undefined;
 }
@@ -624,6 +729,12 @@ function pairsKey(value: Record<string, any> | Record<string, any>[]): string {
   const pairs = Array.isArray(value) ? value : [value];
   const lines = new Set(pairs.map((pair) => lineKey(pair.shows as string)));
   return `quoted\u0000${[...lines].sort().join("\u0000")}`;
+}
+
+/** The lines a key was made of: those of a pair, or the kept quoted spans of a text; none for a whole value. */
+function linesOf(key: string): string[] {
+  const [kind, ...lines] = key.split("\u0000");
+  return kind === "quoted" ? lines : [];
 }
 
 /**
@@ -673,6 +784,12 @@ function sameLineProblem(entry: unknown, covers: Record<string, any>, named: Set
     if (named.has(id)) return `\`same_line\` names \`${id}\` in two entries — an outcome is in one group`;
   }
   return undefined;
+}
+
+/** What `step_unproven` says of a card's steps, one or several; `check` says it in the same words. */
+export function unprovenSteps(steps: string[]): string {
+  const named = steps.map((sid) => `\`${sid}\``).join(", ");
+  return steps.length > 1 ? `steps ${named} have no test and no declared gap` : `step ${named} has no test and no declared gap`;
 }
 
 /**
@@ -900,11 +1017,10 @@ export function validate(
     }
   }
 
-  for (const sid of stepIds) {
-    if (!covered.has(sid) && !gaps.has(sid) && !inheritedSteps.has(sid)) {
-      warn("step_unproven", `step \`${sid}\` has no test and no declared gap`);
-    }
-  }
+  // One finding for the card, its steps named in it (round 37): 97 steps of 24 cards written ahead of
+  // their tests printed 97 lines, and the 11 about what the user reads stood among them.
+  const unproven = [...stepIds].filter((sid) => !covered.has(sid) && !gaps.has(sid) && !inheritedSteps.has(sid));
+  if (unproven.length > 0) warn("step_unproven", unprovenSteps(unproven));
 
   // ── outcomes, continuation, parameters ─────────────────────────────────────────────────────
   //
@@ -1034,6 +1150,9 @@ export function validate(
       if (has(map(iface), "same_line")) {
         err("malformed_same_line", `interface \`${name}\`: \`same_line\` names outcomes, and the interface has no covers_outcomes map to name them from`);
       }
+      if (has(map(iface), "before")) {
+        err("malformed_before", `interface \`${name}\`: \`before\` is what the screen shows before the press, and the interface has no covers_outcomes map to compare it with`);
+      }
       continue;
     }
     for (const [id, shown] of Object.entries<any>(covers)) {
@@ -1094,6 +1213,15 @@ export function validate(
     // unreachable is compared with nothing, and a group `same_line` names whole is accepted and
     // counted; a group that grew or split is reported again, and so is the entry that named it.
     // Round 36: an outcome the screen stays silent about shows no line and is compared with nothing.
+    // Round 37: what the screen already showed before the press, when the interface says so. An
+    // outcome whose every line was there is no news to the user, whatever it means on the server.
+    const already = new Set<string>();
+    if (has(map(iface), "before")) {
+      const before = map(iface).before;
+      const problem = beforeProblem(before);
+      if (problem !== undefined) err("malformed_before", `interface \`${name}\`: \`before\` ${problem}`);
+      else for (const line of linesOf(pairsKey(before))) already.add(line);
+    }
     const byText = new Map<string, string[]>();
     for (const [id, shown] of Object.entries<any>(covers)) {
       let key: string;
@@ -1101,6 +1229,10 @@ export function validate(
       else if (shown !== null && !declaresUnreachable(shown) && !declaresSilent(shown) && pairProblem(shown) === undefined) key = pairsKey(shown);
       else continue;
       byText.set(key, [...(byText.get(key) ?? []), id]);
+      const lines = linesOf(key);
+      if (lines.length > 0 && lines.every((line) => already.has(line))) {
+        warn("outcome_unchanged", `interface \`${name}\`: outcome \`${id}\` shows only what the screen already showed before the press — the user cannot tell that anything happened`);
+      }
     }
     const sameLine = has(map(iface), "same_line") ? readSameLine(map(iface).same_line, covers) : { entries: [], problems: [] };
     for (const problem of sameLine.problems) err("malformed_same_line", `interface \`${name}\`: ${problem}`);
