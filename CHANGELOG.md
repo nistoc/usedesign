@@ -13,7 +13,7 @@ a day.
 
 ## 1.13.0
 
-*Not published yet · SPEC v1.13 — round 37: a window without HTTP, and what is there only sometimes*
+*2026-12-23 · SPEC v1.13 — round 37: a window without HTTP, and what is there only sometimes*
 
 Another product described a desktop application, 24 cards and 9 windows, and a pilot asked about the
 operations no button calls. Seven things the format could not say, or said wrongly (SPEC §5.7, §7,
