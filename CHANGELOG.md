@@ -11,6 +11,19 @@ in SPEC §8, where the round-by-round record is kept.
 Each date is the day the version reached npm, in UTC; the date of its tagged commit can differ by
 a day.
 
+## 1.14.0
+
+*Not released yet · SPEC v1.14 — round 38: a value a comment cut short*
+
+Added:
+
+- `validate` warns about a value YAML cut at ` #` and a number: of `note: ticket #517; agreed` the
+  reader gets "ticket". `value_cut_by_comment` names the field, the line and the number, on cards and
+  on form contracts (SPEC §6, round 38). A value in quotes or in a block is whole and gets no finding;
+  so does a comment written `# word`. On a pilot's two repositories it names 20 values in 9 files that
+  1.13 passed, in the cards of a second product 6 more. A run over cards like these prints more
+  warnings than before; the exit code does not change.
+
 ## 1.13.0
 
 *2026-12-23 · SPEC v1.13 — round 37: a window without HTTP, and what is there only sometimes*

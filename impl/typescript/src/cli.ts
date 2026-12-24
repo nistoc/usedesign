@@ -17,7 +17,7 @@ import { runCardCorpus, runChecksCorpus } from "./conformance.js";
 import { planScaffold, unaccountedRoutes, writeScaffold } from "./scaffold.js";
 import { commandGen } from "./gen.js";
 import { commandPreview } from "./preview.js";
-import { type Declared, validate, validateForm, validateFormSchema, validateSchema } from "./validate.js";
+import { type Declared, validate, validateForm, validateFormSchema, validateSchema, validateSource } from "./validate.js";
 
 /**
  * The version is read from package.json, never written here. It was written here once, and the
@@ -200,10 +200,10 @@ function commandValidate(paths: string[], withSchema: boolean): number {
   // when it is not zero, so a run without `silent` prints what 1.11 did.
   const declared: Declared = { unreachable: 0, shownAlike: 0, silent: 0 };
   for (const { path, fm } of inOrder(cards)) {
-    show(path, [...(withSchema ? validateSchema(fm) : []), ...validate(fm, path, known, declared)]);
+    show(path, [...(withSchema ? validateSchema(fm) : []), ...validate(fm, path, known, declared), ...validateSource(path)]);
   }
   for (const { path, fm } of inOrder(forms)) {
-    show(path, [...(withSchema ? validateFormSchema(fm) : []), ...validateForm(fm, path, knownForms, cards.length > 0 ? known : null, cards.length > 0 ? cardsById : null)]);
+    show(path, [...(withSchema ? validateFormSchema(fm) : []), ...validateForm(fm, path, knownForms, cards.length > 0 ? known : null, cards.length > 0 ? cardsById : null), ...validateSource(path)]);
   }
   if (declared.unreachable > 0 || declared.shownAlike > 0 || declared.silent > 0) {
     console.log(
@@ -395,7 +395,7 @@ function main(argv: string[]): number {
     return args.length === 0 ? 2 : 0;
   }
   if (args.includes("--version") || args.includes("-v")) {
-    console.log(`usedesign ${version()} (SPEC v1.13)`);
+    console.log(`usedesign ${version()} (SPEC v1.14)`);
     return 0;
   }
 

@@ -8,7 +8,7 @@ directory and must earn the name by passing the same corpus:
 
 | Directory | Status |
 |---|---|
-| `typescript/` | Reference implementation — validate and the six checks; **152/152 and 128/128**; published to npm as `usedesign` |
+| `typescript/` | Reference implementation — validate and the six checks; **155/155 and 128/128**; published to npm as `usedesign` |
 | `python/` | Prototype — the same schema layer and rules on a second runtime, kept so the corpus is never agreed with by only one tool |
 
 ## The one rule

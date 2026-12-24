@@ -1068,3 +1068,31 @@ cases:
     warning_messages: ["steps `s1-found`, `s2-free`, `s3-hand` have no test and no declared gap"]
     note: >-
       The steps of one card in one finding. On 1.12 each is a finding of its own.
+  - file: valid/value-cut-by-comment.op.md
+    expect: valid
+    codes: []
+    warnings: [value_cut_by_comment]
+    warning_messages:
+      - "`data_transition` (line 7) is cut at `#511`"
+      - "`concurrency.rationale` (line 11) is cut at `#517`"
+      - "`steps[1].text` (line 18) is cut at `#42`"
+      - "`exceptions: the rest` (line 19) is cut at `#7`"
+    note: >-
+      Four values YAML ended at ` #` and a digit: one it took whole, one in the middle, one after a
+      tab, and one under a key the schema does not know. An implementation that looks only at values,
+      or only at string values, misses the first.
+  - file: valid/value-with-comment.op.md
+    expect: valid
+    codes: []
+    absent_warnings: [value_cut_by_comment]
+    note: >-
+      The guard: `#` inside quotes and blocks, after a number, a list or a map, without a space
+      before it, and a comment written `# 12 more`. Searching the text for ` #` and a digit warns here
+      nine times.
+  - file: valid/forms/value-cut-by-comment.contract.md
+    expect: valid
+    codes: []
+    warnings: [value_cut_by_comment]
+    warning_messages: ["`presents[0].note` (line 9) is cut at `#83`"]
+    note: >-
+      The same in a form contract. The quoted `#84` beside it is whole.

@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, basename } from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
-import { Card, Finding, isMap, list, map, text } from "./core.js";
+import { Card, Finding, frontMatterText, isMap, list, map, text } from "./core.js";
+import { cutValues } from "./readYaml.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = join(HERE, "..", "..", "..");
@@ -78,6 +79,22 @@ export function validateFormSchema(fm: Card): Finding[] {
   return (compiledForm!.errors ?? []).map(
     (error: any) =>
       new Finding("schema_violation", `${error.instancePath || "/"} ${error.message}`.trim()),
+  );
+}
+
+/**
+ * What the file says and no rule can see (round 38): a value YAML cut at ` #517`. The rules read the
+ * values, and there the rest of the sentence is already gone; only the text still has it.
+ */
+export function validateSource(path: string): Finding[] {
+  return cutValues(frontMatterText(path) ?? "").map(
+    ({ where, line, mark }) =>
+      new Finding(
+        "value_cut_by_comment",
+        `\`${where}\` (line ${line}) is cut at \`${mark}\`: YAML reads ` +
+          "` #` and the rest of the line as a comment — put the value in quotes or in a block (`>-`)",
+        "warning",
+      ),
   );
 }
 

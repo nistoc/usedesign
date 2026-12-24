@@ -18,7 +18,7 @@
  *    ids that differ only there would be two here and one there.
  * Warnings — an unknown tag, an anchor ending in a colon — are not printed, as before.
  */
-import { isAlias, isCollection, isScalar, LineCounter, parseDocument, Parser, visit } from "yaml";
+import { isAlias, isCollection, isMap, isScalar, isSeq, LineCounter, parseDocument, Parser, visit } from "yaml";
 import type { CST, Document, Node } from "yaml";
 
 export const MAX_DEPTH = 64;
@@ -40,6 +40,47 @@ export function readYaml(text: string): any {
   if (doc.errors.length > 0) throw doc.errors[0];
   rules(doc, text, lineCounter);
   return doc.toJS();
+}
+
+/** A value that lost the end of its line: the field, its line, and the number the loss starts with. */
+export interface Cut {
+  where: string;
+  line: number;
+  mark: string;
+}
+
+const CUT = /[ \t]*(#[0-9]+)/y;
+
+/**
+ * The plain values YAML ended at ` #` and a digit (round 38). ` #` starts a comment, so of
+ * `note: card #517; the plan no longer counts it` the reader gets `card`. A reference by number is
+ * how cards are written, and a comment is written `# word`: only `#` with a digit after it is a cut.
+ * A number, a boolean or a null on the line is whole, whatever follows it; a value the comment took
+ * entirely, `note: #517 …`, is a cut too. The text must be one `readYaml` accepts.
+ */
+export function cutValues(text: string): Cut[] {
+  if (!/[ \t]#[0-9]/.test(text)) return [];
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(text, { schema: "core", resolveKnownTags: false, logLevel: "error", lineCounter });
+  const cuts: Cut[] = [];
+  const walk = (node: unknown, where: string): void => {
+    if (isMap(node)) {
+      for (const { key, value } of node.items) {
+        const name = isScalar(key) ? String(key.value ?? "") : isAlias(key) ? `*${key.source}` : "";
+        walk(value, where ? `${where}.${name}` : name);
+      }
+    } else if (isSeq(node)) {
+      node.items.forEach((item, i) => walk(item, `${where}[${i}]`));
+    } else if (isScalar(node) && node.type === "PLAIN" && node.range) {
+      const [start, end] = node.range;
+      if (typeof node.value !== "string" && start !== end) return;
+      CUT.lastIndex = end;
+      const cut = CUT.exec(text);
+      if (cut) cuts.push({ where, line: lineCounter.linePos(end).line, mark: cut[1]! });
+    }
+  };
+  walk(doc.contents, "");
+  return cuts;
 }
 
 /** Collections nested deeper than MAX_DEPTH in a document of the syntax tree. */

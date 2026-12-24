@@ -1,6 +1,6 @@
-# Operation Card — Specification v1.13
+# Operation Card — Specification v1.14
 
-> **Status:** v1.13 — v1.0 declared 2026-09-13, rounds 26–37 added to it without breaking it, and
+> **Status:** v1.14 — v1.0 declared 2026-09-13, rounds 26–38 added to it without breaking it, and
 > v1.6 wrote down how its text is read (§6); §8 says what the number promises. This document
 > defines the Operation Card format: a single description of one operation that several
 > consumers — UI, data model, external contracts, service-to-service contracts, tests and
@@ -1104,6 +1104,22 @@ Text is cut and matched as JavaScript does it, in both: a value is trimmed of Ja
 space — U+FEFF is, U+0085 and U+001C–U+001F are not — a line number after `:` is the digits 0–9,
 and `*` in a family pattern (§7.5) runs to no line terminator.
 
+**A value a comment cut short (round 38).** ` #` starts a comment in YAML, and cards refer to tickets
+by number:
+
+```yaml
+note: Agreed on ticket #517; the plan no longer counts it     # the reader gets "Agreed on ticket"
+```
+
+The file reads well, the value ends in the middle of the sentence, and no rule can see it: the rules
+read values. `validate` reads the text as well and names the field, its line and the number:
+`value_cut_by_comment`, a warning, on cards and on form contracts. It speaks of an unquoted value with
+` #` and a digit after it on the same line, a value the comment took whole included (`note: #517 …`
+is null). It is silent about a value in quotes or in a block, where `#` is text; about a number, a
+boolean, a list or a map, which end where they end; about `design.md#12`, where no space stands before
+the `#`; and about a comment written with a space, `# 12 more to go`. Put such a value in quotes or in
+a block (`>-`).
+
 ---
 
 ## 7. The checks
@@ -1699,6 +1715,7 @@ where the format broke:
 | 35 | **What a screen cannot reach, and what it shows alike on purpose** — after round 30 a pilot's backend author asked why its catalogue reported 53 groups of outcomes when the cards' prose called 69 of the 180 outcomes in them unreachable from their screen; 12 of the groups had at most one reachable outcome left. The same author asked for a way to say that a group is shown alike on purpose | Two optional spellings (§5.7): a `covers_outcomes` pair may hold `unreachable` — the reason — and keep `shows` and `where` for the reader, compared with nothing; `same_line` on an interface names whole groups shown alike on purpose, each with a reason, and accepts a group only when it names exactly its outcomes. One new error, `malformed_same_line`, about the new field only; one warning, `same_line_unmatched`, for an entry that no group matches any more. An `unreachable` that is empty, has a key besides `shows`, `where` and `note`, or stands on one line of a list is `malformed_outcome_pair`. `validate` counts both on a line of its own when either is declared; a card without them validates as under 1.10 |
 | 36 | **What a screen keeps silent about on purpose** — the catalogue of round 35 still wrote 23 outcomes as null, in 9 cards: 10 said in prose why the screen stays silent, 3 of them waiting for a decision nobody had made, and 13 gave no reason the round could check — a reason in prose beside a warning that cannot carry it | One optional spelling (§5.7): a `covers_outcomes` pair may hold `silent` — the reason the screen shows nothing — and beside it only `note`; such an outcome is not `outcome_unshown` and is compared with nothing, and null stays the silence nobody has decided, with its warning. No new code: a `silent` that is empty, has a key besides `note` — `unreachable` among them — or stands on one line of a list is `malformed_outcome_pair`, and a `same_line` entry naming it is `malformed_same_line`. `validate` adds the count to its declared line when a run keeps an outcome silent; a card without `silent` validates as under 1.11 |
 | 37 | **A window without HTTP, and what is there only sometimes** — another product described a desktop application, 24 cards and 9 windows, and a pilot asked about the operations no button calls. The application wrote 51 of its 57 families as a star for one element that is not always there; its «save» calls different operations in different states; one outcome leaves the status line as it was before the press; a line that requires nothing was an error in 20 of 73 findings; 97 untested steps hid the 11 findings about words | Seven additions, all optional: `at_least: 0` on a single anchor with the words that say when, `when_rule` for an element (§7.5); `calls` as a map by state (§7.5); `before` on an interface and `outcome_unchanged` (§5.7); the transport `ipc` with `command`, compared by check 1 (§5.7, §7); check 6 with the config key `no_screen` (§7.7); a line that counts what was never rendered apart (§7.5); one `step_unproven` for a card (§7). New errors are about the new spellings only: `malformed_when_rule`, `malformed_before`, `incomplete_ipc_interface`. New warnings: `optional_never_rendered`, `outcome_unchanged`, `operation_without_screen`, `dead_no_screen`. `form_state_missing` on a line with `at_least: 0` is a warning now. Cards, contracts and configs without the new keys get no new finding |
+| 38 | **A value a comment cut short** — on a pilot's two repositories 20 unquoted values in 9 files ended at ` #` and a ticket number: 14 in three form contracts, 6 in six cards; the cards of a second product had 6 more. A note that explained a state read "card", and `validate` had passed every one of them for weeks: the rules read values, and the half of the sentence was gone before any rule began | No new field. One warning, `value_cut_by_comment` (§6), over the text of the front matter, on cards and on form contracts: the field, the line and the number the value was cut at. No new error; a value in quotes or in a block, and a comment written `# word`, get no finding |
 
 **Criterion for v1.0:** not "no more breakage" — untouched areas will always break something —
 but *a round that changes only optional fields, never required ones*. Rounds 9, 10 and 11 all

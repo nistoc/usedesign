@@ -10,7 +10,7 @@ import { basename, join } from "node:path";
 import { readYaml } from "./readYaml.js";
 import { CHECKS } from "./checks.js";
 import { codesOf, errors, Finding, frontMatter, loadConfig, warnings } from "./core.js";
-import { REPO, validate, validateForm, validateFormSchema, validateSchema } from "./validate.js";
+import { REPO, validate, validateForm, validateFormSchema, validateSchema, validateSource } from "./validate.js";
 
 export interface CorpusResult {
   passed: number;
@@ -42,8 +42,8 @@ export function runCardCorpus(withSchema = true): CorpusResult {
     const findings: Finding[] = !fm
       ? [new Finding("missing_required_field", "no front matter")]
       : fm["usedesign_form"] === 1
-        ? [...(withSchema ? validateFormSchema(fm) : []), ...validateForm(fm, basename(path))]
-        : [...(withSchema ? validateSchema(fm) : []), ...validate(fm, basename(path))];
+        ? [...(withSchema ? validateFormSchema(fm) : []), ...validateForm(fm, basename(path)), ...validateSource(path)]
+        : [...(withSchema ? validateSchema(fm) : []), ...validate(fm, basename(path)), ...validateSource(path)];
 
     const failing = errors(findings);
     const verdict = failing.length > 0 ? "invalid" : "valid";
