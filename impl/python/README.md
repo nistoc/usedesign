@@ -96,7 +96,8 @@ README explains the first of them. Warnings are advisory and never fail a run:
 `concurrency_unexplained`, `violation_with_success_status`, `outcome_unshown`,
 `default_success_uncovered`, `outcomes_indistinguishable`, `same_line_unmatched`,
 `reversibility_overstated` and `guard_bypassable`, on form contracts `undescribed_form`,
-`form_calls_undescribed`, `form_screen_not_in_card` and `form_control_not_in_card`;
+`form_calls_undescribed`, `form_screen_not_in_card` and `form_control_not_in_card`, on both
+`value_cut_by_comment`;
 [SPEC](../../SPEC.md) says what each one means.
 
 Running it over the example cards yields three `undescribed_counterpart` warnings and no errors —

@@ -150,6 +150,15 @@ def schema_findings(path: str, form: bool = False) -> list[Finding]:
     return [Finding("schema_violation", message) for message in json_schema.messages(name, data)]
 
 
+def source_findings(path: str) -> list[Finding]:
+    """What the file says and no rule can see (round 38): a value YAML cut at ` #517`. The rules read
+    the values, and there the rest of the sentence is already gone; only the text still has it."""
+    return [Finding("value_cut_by_comment",
+                    f"`{where}` (line {line}) is cut at `{mark}`: YAML reads ` #` and the rest of the line "
+                    "as a comment — put the value in quotes or in a block (`>-`)", "warning")
+            for where, line, mark in yaml12.cut_values(front_matter_text(path) or "")]
+
+
 def why_unreadable(path: str) -> str:
     """Why a collected path cannot be opened as a file, or "" when it can (1.4.2).
 
@@ -1709,11 +1718,11 @@ def run_files(paths: list[str], with_schema: bool = True) -> int:
         show(path, [Finding("missing_required_field", problem)])
     for path, fm in in_order(cards):
         show(path, (schema_findings(path) if with_schema else [])
-             + validate(fm, os.path.basename(path), known, declared))
+             + validate(fm, os.path.basename(path), known, declared) + source_findings(path))
     for path, fm in in_order(forms):
         show(path, (schema_findings(path, form=True) if with_schema else [])
              + validate_form(fm, os.path.basename(path), known_forms, known if cards else None,
-                             cards_by_id if cards else None))
+                             cards_by_id if cards else None) + source_findings(path))
     if declared.unreachable or declared.shown_alike or declared.silent:
         silent = f", {declared.silent} outcome(s) kept silent on purpose" if declared.silent else ""
         print(f"\ndeclared: {declared.unreachable} outcome(s) unreachable from their screen, "
@@ -1734,9 +1743,9 @@ def run_conformance(with_schema: bool = True) -> int:
         if not fm:
             findings = [Finding("missing_required_field", "no front matter")]
         elif is_contract(fm):
-            findings = (schema_findings(path, form=True) if with_schema else []) + validate_form(fm, os.path.basename(path))
+            findings = (schema_findings(path, form=True) if with_schema else []) + validate_form(fm, os.path.basename(path)) + source_findings(path)
         else:
-            findings = (schema_findings(path) if with_schema else []) + validate(fm, os.path.basename(path))
+            findings = (schema_findings(path) if with_schema else []) + validate(fm, os.path.basename(path)) + source_findings(path)
         errors = [f for f in findings if f.severity == "error"]
         verdict = "invalid" if errors else "valid"
         codes = sorted({f.code for f in errors})

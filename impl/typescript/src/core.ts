@@ -64,15 +64,21 @@ export interface Config {
  * this project exists to catch.
  */
 export function frontMatter(path: string): Card | null {
+  const text = frontMatterText(path);
+  if (text === null) return null;
+  const parsed = readYaml(text);
+  return parsed && typeof parsed === "object" ? (parsed as Card) : null;
+}
+
+/** The YAML between the fences, or null if the file has none. Its lines are numbered as the file's. */
+export function frontMatterText(path: string): string | null {
   // Line endings and a byte-order mark must never decide whether a card parses. Left alone, a
   // CRLF file hands the YAML parser a dangling carriage return after the closing fence, and a
   // card written on Windows fails on a rule that has nothing to do with its content.
   const text = readFileSync(path, "utf8").replace(/^﻿/, "").replace(/\r\n/g, "\n");
   if (!text.startsWith("---")) return null;
   const end = text.indexOf("\n---", 3);
-  if (end === -1) return null;
-  const parsed = readYaml(text.slice(3, end));
-  return parsed && typeof parsed === "object" ? (parsed as Card) : null;
+  return end === -1 ? null : text.slice(3, end);
 }
 
 /**

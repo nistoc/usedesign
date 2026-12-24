@@ -2889,6 +2889,44 @@ def _rules(doc, src, lc):
     walk(doc.contents)
 
 
+_CUT_ANYWHERE = re.compile(r"[ \t]#[0-9]")
+_CUT = re.compile(r"[ \t]*(#[0-9]+)")
+
+
+def cut_values(text: str) -> list:
+    """The plain values YAML ended at ` #` and a digit, as (field, line, `#517`) (round 38).
+
+    See `cutValues` of the TypeScript twin: a number, a boolean or a null is whole whatever follows
+    it, and a value the comment took entirely is a cut too. The text must be one `load` accepts.
+    """
+    if not _CUT_ANYWHERE.search(text):
+        return []
+    doc, src, lc = _document(text)
+    cuts = []
+
+    def walk(node, where):
+        if isinstance(node, _Map):
+            for pair in node.items:
+                key = pair.key
+                name = (_stringify_key(key.out) if isinstance(key, _Scalar)
+                        else "*" + _from16(key.source) if isinstance(key, _Alias) else "")
+                walk(pair.value, f"{where}.{name}" if where else name)
+        elif isinstance(node, _Seq):
+            for i, item in enumerate(node.items):
+                walk(item, f"{where}[{i}]")
+        elif isinstance(node, _Scalar):
+            start, end = node.range[0], node.range[1]
+            # A quoted or a block value is not cut: it ends where it says it ends.
+            if start != end and (not isinstance(node.value, str) or src[start] in "\"'|>"):
+                return
+            cut = _CUT.match(src, end)
+            if cut:
+                cuts.append((where, lc.line_pos(end)[0], cut.group(1)))
+
+    walk(doc.contents, "")
+    return cuts
+
+
 def _document(text: str):
     """(document, text, line counter): the document as the twin's `parseDocument` returns it, its
     errors and warnings with their lines and columns written out — every one of them, for the
