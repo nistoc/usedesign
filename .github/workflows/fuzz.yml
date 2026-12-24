@@ -1,0 +1,72 @@
+# Thousands of spoiled documents and random patterns, and one question about each: do the two
+# implementations answer alike? tests/fuzz/README.md says what is asked and what to do with a find.
+#
+# By hand, and on a pull request that changes the scripts themselves. Not on every pull request: it
+# takes far longer than the corpora, and a difference it finds becomes a case there.
+
+name: fuzz
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "First seed of the random patterns"
+        default: "1"
+      count:
+        description: "How many seeds in a row"
+        default: "20"
+  pull_request:
+    paths:
+      - "tests/fuzz/**"
+      - ".github/workflows/fuzz.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fields:
+    name: spoiled fields (${{ matrix.documents }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        documents: ["card", "card-more", "form", "config"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: impl/typescript/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: npm ci && npm run build
+        working-directory: impl/typescript
+      - run: python tests/fuzz/fields.py ${{ matrix.documents }}
+
+  globs:
+    name: random patterns
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: impl/typescript/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: npm ci && npm run build
+        working-directory: impl/typescript
+      - env:
+          SEED: ${{ inputs.seed || '1' }}
+          COUNT: ${{ inputs.count || '20' }}
+        run: python tests/fuzz/globs.py --seed "$SEED" --count "$COUNT"
