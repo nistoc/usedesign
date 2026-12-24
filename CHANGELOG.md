@@ -13,7 +13,7 @@ a day.
 
 ## 1.14.0
 
-*Not released yet · SPEC v1.14 — round 38: a value a comment cut short*
+*2026-12-24 · SPEC v1.14 — round 38: a value a comment cut short*
 
 Added:
 
