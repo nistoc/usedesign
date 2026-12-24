@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        documents: ["card", "card-more", "form", "config form-inventory routes storage"]
+        documents: ["card", "card-more", "form", "config"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

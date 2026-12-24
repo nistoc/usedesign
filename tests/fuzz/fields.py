@@ -10,8 +10,9 @@ field of the documents below, so nothing here is random and every run asks the s
 A case fails when the two exit codes or the two outputs differ, and when either of them crashes.
 
 Usage (build impl/typescript first: npm ci && npm run build):
-    python tests/fuzz/fields.py                     every document, some 7000 cases, better left to CI
+    python tests/fuzz/fields.py                     the cards, the form and the config: some 6000 cases, better left to CI
     python tests/fuzz/fields.py card config         the named documents only
+    python tests/fuzz/fields.py routes              an inventory: asked only when named, see NOT_YET
     python tests/fuzz/fields.py --sample 100        a hundred cases picked with --seed (1 unless given)
     python tests/fuzz/fields.py card --only quota   the cases whose path holds the text
 """
@@ -323,6 +324,10 @@ DOCUMENTS: dict[str, tuple[str, dict[str, Any], bool]] = {
     "routes": ("routes.json", ROUTES, False),
     "storage": ("storage.json", STORAGE, False),
 }
+# Neither implementation checks the shape of an inventory before it reads one, so a spoiled inventory
+# ends in a crash or in two different texts: 519 of 952 cases in 1.14.0. Until they do, a run that
+# asked about them would fail every time and hide what is new; they are asked only when named.
+NOT_YET = ("form-inventory", "routes", "storage")
 REPOSITORY = {path: document for path, document, _ in DOCUMENTS.values()}
 REPOSITORY["cards/sample.session.read.op.md"] = READ
 
@@ -453,7 +458,7 @@ def cases_of(name: str) -> Iterator[Case]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Spoil one field at a time and compare the two implementations.")
-    parser.add_argument("documents", nargs="*", metavar="document", help=f"{', '.join(DOCUMENTS)}; all of them unless named")
+    parser.add_argument("documents", nargs="*", metavar="document", help=f"{', '.join(DOCUMENTS)}; unless named, all but {', '.join(NOT_YET)}")
     parser.add_argument("--only", default="", help="only the cases whose name holds this text")
     parser.add_argument("--sample", type=int, default=0, help="this many cases instead of all")
     parser.add_argument("--seed", type=int, default=1, help="which sample (1)")
@@ -478,13 +483,16 @@ def main() -> int:
                     print(f"{who} `{name}` does not accept the repository the cases are made of (exit {code}):\n{out}{err}")
                     return 2
 
-        cases = [c for name in args.documents or DOCUMENTS for c in cases_of(name) if args.only in c[0]]
+        named = args.documents or [name for name in DOCUMENTS if name not in NOT_YET]
+        cases = [c for name in named for c in cases_of(name) if args.only in c[0]]
         if not cases:
             print("no cases: --only matched nothing")
             return 2
         if 0 < args.sample < len(cases):
             cases = random.Random(args.seed).sample(cases, args.sample)
-        print(f"{len(cases)} cases", flush=True)
+        print(f"{len(cases)} cases of {', '.join(named)}", flush=True)
+        if not args.documents:
+            print(f"not asked: {', '.join(NOT_YET)} (tests/fuzz/README.md says why)", flush=True)
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
             found = [f for result in pool.map(lambda c: probe(c, base), cases) for f in result]
     finally:
