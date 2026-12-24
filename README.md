@@ -143,6 +143,7 @@ else. See [SPEC §8.0](SPEC.md).
 | [examples/](examples/) | Five cards over a fictional library system |
 | [tests/conformance/](tests/conformance/) | Shared corpus every implementation must pass — 155 card-and-contract cases and 128 repository cases |
 | [tests/fixtures/](tests/fixtures/) | `library-service`, a deliberately rotten repository that `check` must keep failing on, and `validate-cli`, command-line cases both implementations must answer alike |
+| [tests/fuzz/](tests/fuzz/) | Documents spoiled one field at a time and random file patterns: do the two implementations answer alike? Run by hand, from Actions |
 | [design/](design/) | Design notes — questions worked out before they were specified |
 | [impl/](impl/) | Implementations, one directory each: the TypeScript reference and the Python prototype |
 | [docs/](docs/) | An animated walkthrough of all of the above — and [architecture.html](docs/architecture.html), an interactive map of how the pieces fit |
@@ -154,7 +155,7 @@ else. See [SPEC §8.0](SPEC.md).
 The format is language-agnostic — YAML front matter, Markdown, and plain JSON Schema — so what
 defines it sits at the root, in no language's folder: the specification, the schemas, the examples
 and the design notes. Tooling lives under `impl/`, one directory per language, and the root has no
-build file of its own. Beside them are the conformance corpus and the fixtures in `tests/`, the CI
+build file of its own. Beside them are the conformance corpus, the fixtures and the fuzz scripts in `tests/`, the CI
 workflows in `.github/workflows/`, the walkthrough and the architecture map in `docs/`, and the
 team quickstart in `starter-kit/`.
 
