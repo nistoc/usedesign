@@ -1,0 +1,7 @@
+# The form-clean inventory with one state's fields written as text instead of a list.
+usedesign_config: 1
+cards:
+  - ./*.op.md
+forms:
+  - ./*.contract.md
+form_inventory: form-inventory.json

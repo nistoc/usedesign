@@ -111,7 +111,8 @@ the counterpart operations are deliberately outside the example set.
 and `maturity_understated` as warnings. `step_unproven` and `maturity_without_passing_test` are
 errors when a test report is available and warnings when it is not; check 5 reports
 `no_cards_found` as a warning. Check 2 also reports the four `variant_*` codes (SPEC
-§5.2e), and checks 4 and 5 add the codes of SPEC §7.4 and §7.5.
+§5.2e), and checks 4 and 5 add the codes of SPEC §7.4 and §7.5. The three inventories are held to
+their schemas by `json_schema.py`, as cards are (SPEC §7.8).
 
 > **Removed:** `source_without_line`, which warned when a `source` reference carried no line
 > number. It pushed authors toward exactly the kind of reference that rots silently — see

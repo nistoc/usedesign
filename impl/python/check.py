@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import codecs
 import copy
 import json
 import os
@@ -391,7 +392,8 @@ def read_inventory(kind: tuple, base: str, location: str) -> tuple[dict | None, 
                     malformed(f"unknown method `{entry['method']}`")
                     entry["method"] = "IPC"  # the one method whose path the schema leaves alone
 
-    refused = json_schema.messages(schema, rest)
+    # The line about the branch of an `if` only follows the one that says what is wrong in it.
+    refused = [m for m in json_schema.messages(schema, rest) if not m.endswith(' must match "else" schema')]
     # `calls` written wrongly is named control by control and left out alone (round 33), unless
     # something else is wrong too.
     if any(not RECORDED_CALLS.match(message) for message in refused):
@@ -1747,6 +1749,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # Half of a surrogate pair, which JSON can write as an escape, is printed as Node prints it.
+    codecs.register_error("as-node", lambda e: ("\ufffd".encode(e.encoding) * (e.end - e.start), e.end))
+    sys.stdout.reconfigure(errors="as-node")
     try:
         sys.exit(main())
     except CannotRead as stop:

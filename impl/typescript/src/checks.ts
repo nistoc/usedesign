@@ -213,7 +213,8 @@ function readInventory(kind: Inventory, base: string, location: string): { data:
     }
   }
 
-  const refused = schemaErrors(schema, rest);
+  // The line about the branch of an `if` only follows the one that says what is wrong in it.
+  const refused = schemaErrors(schema, rest).filter((message) => !message.endsWith(' must match "else" schema'));
   // `calls` written wrongly is named control by control and left out alone (round 33), unless
   // something else is wrong too.
   if (refused.some((message) => !RECORDED_CALLS.test(message))) {

@@ -11,6 +11,28 @@ in SPEC §8, where the round-by-round record is kept.
 Each date is the day the version reached npm, in UTC; the date of its tagged commit can differ by
 a day.
 
+## 1.15.0
+
+*Not released yet · SPEC v1.15 — round 39: an inventory nobody held to its schema*
+
+Changed:
+
+- `check` holds the three inventories — routes, storage, forms — to their published schemas before it
+  compares them (SPEC §7.8, round 39). A file the schema refuses is `inventory_malformed`,
+  `storage_inventory_malformed` or `form_inventory_malformed` with the place and the reason, and
+  nothing is compared with it. **A run that passed can fail:** 1.14 passed over a `source`, a
+  `produced_by` or an `environment` that is not text, a `produced_at` that is not a date-time with its
+  zone, the keys of an index that are not a list, a `within` that is null. A key with nothing to say is
+  left out, not written as null. An inventory the schema accepts gets the findings it got before.
+
+Fixed:
+
+- An inventory with a value of another type, or one cut short while it was written, could end `check`
+  with an error of the runtime, and the two implementations could disagree about it: 201 and 519 of
+  952 inventories spoiled one field at a time. Both say the same about all of them now.
+- A byte-order mark in front of an inventory is dropped, as in a config and in a card.
+- `must NOT have additional properties`, in `validate` and in `check`, names the key it speaks of.
+
 ## 1.14.0
 
 *2026-12-24 · SPEC v1.14 — round 38: a value a comment cut short*

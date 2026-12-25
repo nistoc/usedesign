@@ -385,7 +385,7 @@ def _additional(schema, data, path, out):
         if key in named and key != "__proto__":
             continue
         if extra is False:
-            out.append((path, "must NOT have additional properties"))
+            out.append((path, f"must NOT have additional properties: `{key}`"))  # Ajv keeps the key apart
         else:
             _check(extra, data[key], _at(path, key), out)
 

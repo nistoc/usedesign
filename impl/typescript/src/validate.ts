@@ -56,7 +56,11 @@ export function schemaErrors(name: string, data: unknown): string[] {
     compiled.set(name, validator);
   }
   if (validator(data)) return [];
-  return (validator.errors ?? []).map((error: any) => `${error.instancePath || "/"} ${error.message}`.trim());
+  return (validator.errors ?? []).map((error: any) => {
+    // Ajv says that a key is not allowed and keeps apart which one; three such keys read as one line said thrice (1.15.0).
+    const key = error.keyword === "additionalProperties" ? `: \`${error.params.additionalProperty}\`` : "";
+    return `${error.instancePath || "/"} ${error.message}${key}`.trim();
+  });
 }
 
 /** Validate a card's *form* against the published JSON Schema. */

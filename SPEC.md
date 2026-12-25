@@ -1,6 +1,6 @@
-# Operation Card — Specification v1.14
+# Operation Card — Specification v1.15
 
-> **Status:** v1.14 — v1.0 declared 2026-09-13, rounds 26–38 added to it without breaking it, and
+> **Status:** v1.15 — v1.0 declared 2026-09-13, rounds 26–39 added to it without breaking it, and
 > v1.6 wrote down how its text is read (§6); §8 says what the number promises. This document
 > defines the Operation Card format: a single description of one operation that several
 > consumers — UI, data model, external contracts, service-to-service contracts, tests and
@@ -1227,6 +1227,8 @@ exclusion's path is (§7, tools 1.5.1): `*` and `?` inside the name, `[` and `]`
 | `unknown_index` | the index the operation depends on is gone — the ordinary failure, since dropping an index is a cost decision taken far from the card |
 | `undescribed_store` (warning) | a store no card accounts for — the mirror of a wild endpoint |
 | `storage_inventory_missing` | the check **cannot run and is not considered passed** |
+| `storage_inventory_empty` | no stores at all — almost always a failed dump |
+| `storage_inventory_malformed` | the file is not what its schema says it is (§7.8) |
 
 **What this check deliberately does not do: verify which fields an operation writes.** A
 schemaless store declares its keys and indexes and knows nothing about the rest, so checking
@@ -1287,7 +1289,7 @@ removed:
 | `form_maturity_stale` (warning) | the screen renders but the contract still says `designed` — the contract is behind the code; compared in full all the same |
 | `undescribed_element` (warning) | rendered, accounted for by nobody — the mirror of a wild endpoint, and the queue of decisions the owner has not made yet |
 | `form_inventory_missing` | cannot run, **NOT considered passed** |
-| `form_inventory_malformed` | the inventory lacks `usedesign_form_inventory: 1` or `produced_by`, or its `calls` is not a map of control → list of ids (round 33) |
+| `form_inventory_malformed` | the inventory lacks `usedesign_form_inventory: 1` or `produced_by`, its `calls` is not a map of control → list of ids (round 33), or the file is otherwise not what its schema says it is (§7.8) |
 
 Check 5 is opt-in through `forms:` in the config: a backend repository has no forms and its
 silence is not a failure. What it deliberately cannot see, stated rather than discovered:
@@ -1673,6 +1675,30 @@ many have neither. Neither finding is an error: an operation without a screen is
 person, not a contradiction in a card. A rule stands in the config and not in the card, so that one
 line answers for every twin of a kind.
 
+### 7.8 How an inventory is read (round 39)
+
+The three inventories — routes, storage, forms — are JSON, each with a published schema
+([routes](schema/route-inventory.schema.json), [storage](schema/storage-inventory.schema.json),
+[forms](schema/form-inventory.schema.json)). `check` holds a file to its schema **before** it compares
+the file with anything:
+
+| What is wrong | What is reported | Is the file compared |
+|---|---|---|
+| No marker (`usedesign_inventory: 1` and its two siblings), no `produced_by`, an empty list of routes or stores, a method outside the list, `calls` written wrongly | the finding of its own that each had before this round | yes |
+| Anything else the schema refuses | `inventory_malformed`, `storage_inventory_malformed` or `form_inventory_malformed`: the place and the words of the schema, `/routes/3/path must match pattern "^/"`, a line for each | no |
+| The text is not JSON | the same code, `not valid JSON` | no |
+| No such file, or nobody can open it | `inventory_missing`, `storage_inventory_missing` or `form_inventory_missing` | no |
+
+A file that is refused is refused whole. Compared in part it would report what follows from its own
+mistake: a route without its slash was wild and phantom at once, and a key written as text instead of
+a list was compared letter by letter.
+
+These are errors from their first day, although a new check over existing fields arrives as a warning
+(§8): the schemas have refused such files since they were published, and only the checker let them
+through. It is a minor version all the same, because a run that passed can fail. What 1.14 let
+through is in what no check compares — `source`, `produced_by`, `produced_at`, `environment`, the keys
+of an index, a `within` that is null. **A key with nothing to say is left out, not written as null.**
+
 ## 8. Maturity of this specification
 
 v0.2 was reached by writing cards for eight real operations of a production system and recording
@@ -1716,6 +1742,7 @@ where the format broke:
 | 36 | **What a screen keeps silent about on purpose** — the catalogue of round 35 still wrote 23 outcomes as null, in 9 cards: 10 said in prose why the screen stays silent, 3 of them waiting for a decision nobody had made, and 13 gave no reason the round could check — a reason in prose beside a warning that cannot carry it | One optional spelling (§5.7): a `covers_outcomes` pair may hold `silent` — the reason the screen shows nothing — and beside it only `note`; such an outcome is not `outcome_unshown` and is compared with nothing, and null stays the silence nobody has decided, with its warning. No new code: a `silent` that is empty, has a key besides `note` — `unreachable` among them — or stands on one line of a list is `malformed_outcome_pair`, and a `same_line` entry naming it is `malformed_same_line`. `validate` adds the count to its declared line when a run keeps an outcome silent; a card without `silent` validates as under 1.11 |
 | 37 | **A window without HTTP, and what is there only sometimes** — another product described a desktop application, 24 cards and 9 windows, and a pilot asked about the operations no button calls. The application wrote 51 of its 57 families as a star for one element that is not always there; its «save» calls different operations in different states; one outcome leaves the status line as it was before the press; a line that requires nothing was an error in 20 of 73 findings; 97 untested steps hid the 11 findings about words | Seven additions, all optional: `at_least: 0` on a single anchor with the words that say when, `when_rule` for an element (§7.5); `calls` as a map by state (§7.5); `before` on an interface and `outcome_unchanged` (§5.7); the transport `ipc` with `command`, compared by check 1 (§5.7, §7); check 6 with the config key `no_screen` (§7.7); a line that counts what was never rendered apart (§7.5); one `step_unproven` for a card (§7). New errors are about the new spellings only: `malformed_when_rule`, `malformed_before`, `incomplete_ipc_interface`. New warnings: `optional_never_rendered`, `outcome_unchanged`, `operation_without_screen`, `dead_no_screen`. `form_state_missing` on a line with `at_least: 0` is a warning now. Cards, contracts and configs without the new keys get no new finding |
 | 38 | **A value a comment cut short** — on a pilot's two repositories 20 unquoted values in 9 files ended at ` #` and a ticket number: 14 in three form contracts, 6 in six cards; the cards of a second product had 6 more. A note that explained a state read "card", and `validate` had passed every one of them for weeks: the rules read values, and the half of the sentence was gone before any rule began | No new field. One warning, `value_cut_by_comment` (§6), over the text of the front matter, on cards and on form contracts: the field, the line and the number the value was cut at. No new error; a value in quotes or in a block, and a comment written `# word`, get no finding |
+| 39 | **An inventory nobody held to its schema** — a script that spoils one field at a time asked both implementations about 952 spoiled inventories. 201 ended the reference with an error of its runtime, about 519 the two did not give the same answer, and 135 passed without a word though the schema refuses them. `source` was a number, a key was text instead of a list, a dump had stopped halfway | No new field. `check` holds an inventory to its schema before it compares it (§7.8): what the schema refuses is `inventory_malformed`, `storage_inventory_malformed` or `form_inventory_malformed`, three codes that existed, and such a file is compared with nothing. An inventory the schema accepts gets the findings it got under 1.14 |
 
 **Criterion for v1.0:** not "no more breakage" — untouched areas will always break something —
 but *a round that changes only optional fields, never required ones*. Rounds 9, 10 and 11 all
