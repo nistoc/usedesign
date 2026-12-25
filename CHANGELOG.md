@@ -31,6 +31,8 @@ Fixed:
   with an error of the runtime, and the two implementations could disagree about it: 201 and 519 of
   952 inventories spoiled one field at a time. Both say the same about all of them now.
 - A byte-order mark in front of an inventory is dropped, as in a config and in a card.
+- Python printed half of a surrogate pair, which JSON can write as an escape, as a traceback; it prints
+  the replacement character now, as the reference does.
 - `must NOT have additional properties`, in `validate` and in `check`, names the key it speaks of.
 
 ## 1.14.0

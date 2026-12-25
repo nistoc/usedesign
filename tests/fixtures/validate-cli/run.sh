@@ -367,12 +367,12 @@ echo "— check, line for line"
 mkdir -p "$scratch/typed"
 cp schema/sample.thing.typed.op.md schema/sample.thing.typed-whole.op.md schema/sample.thing.shapes.op.md \
   schema/sample.thing.nulls.op.md schema/sample.session.shapes.contract.md "$scratch/typed/"
-printf '%s\n' '{"usedesign_form_inventory": 1, "produced_by": "t", "forms": [{"screen": "ShapesPanel",' \
+printf '%s\n' '{"usedesign_form_inventory": 1, "produced_by": "test", "forms": [{"screen": "ShapesPanel",' \
   '"states": [{"state": "idle", "fields": ["a", "b"], "controls": ["c"], "within": {"a": ["g"]}}]}]}' > "$scratch/typed/forms.json"
 config typedall 'cards:' '  - typed/*.op.md' 'forms:' '  - typed/*.contract.md' 'form_inventory: typed/forms.json' \
   'code_root: typed' 'test_report: typed/report.xml' 'storage_inventory: typed/storage.json' 'inventory: typed/routes.json'
 printf '<testsuite><testcase classname="c" name="t1"/></testsuite>\n' > "$scratch/typed/report.xml"
-printf '{"usedesign_storage_inventory": 1, "produced_by": "t", "stores": [{"name": "things", "keyed_by": ["id"]}]}\n' > "$scratch/typed/storage.json"
+printf '{"usedesign_storage_inventory": 1, "produced_by": "test", "stores": [{"name": "things", "keyed_by": ["id"]}]}\n' > "$scratch/typed/storage.json"
 printf '{"usedesign_inventory": 1, "produced_by": "t", "routes": [{"method": "POST", "path": "/things"}]}\n' > "$scratch/typed/routes.json"
 agree 1 typed "$scratch/typedall.config.yaml"
 # One id, one document: two cards or two contracts with one id stop `check` with both names; kept by
@@ -399,7 +399,7 @@ mkdir -p "$scratch/glob/cards"
 printf '%s\n' '{"usedesign_inventory": 1, "produced_by": "t", "routes": [' \
   '{"method": "GET", "path": "/health/deep/x"}, {"method": "GET", "path": "/a/'"$grin"'"},' \
   '{"method": "GET", "path": "/Docs"}, {"method": "GET", "path": "/x[1]"}, {"method": "GET", "path": "/b\\c"}]}' > "$scratch/glob/routes.json"
-printf '%s\n' '{"usedesign_storage_inventory": 1, "produced_by": "t", "stores": [' \
+printf '%s\n' '{"usedesign_storage_inventory": 1, "produced_by": "test", "stores": [' \
   '{"name": "sessions[1]", "keyed_by": ["id"]}, {"name": "'"$grin"'log", "keyed_by": ["id"]}]}' > "$scratch/glob/storage.json"
 printf '%s\n' '---' 'id: sample.store.read' 'data:' '  storage:' '    - store: "sessions[1]"' '    - store: "?log"' '---' > "$scratch/glob/cards/a.op.md"
 config glob 'checks: [1, 4]' 'cards:' '  - glob/cards/*.op.md' 'inventory: glob/routes.json' 'storage_inventory: glob/storage.json' \
@@ -444,10 +444,17 @@ agree 0 noscreen "$scratch/noscreen.config.yaml"; says "screens:    0 of 1 card(
 agree 1 noscreenkey "$scratch/noscreenkey.config.yaml"; says "→ check 6 (a screen or a reason)"
 agree 2 noscreenbare "$scratch/noscreenbare.config.yaml"; says "\`no_screen\` in the config must be a list of rules"
 agree 0 noscreenrule "$scratch/noscreenrule.config.yaml"; says "0 of 1 card(s) describe a screen, 1 have none for a stated reason, 0 have none and no reason"
-# A null in the route inventory is an absent key (1.13.0): 1.12.0 Python ended in a traceback.
+# An inventory its schema refuses is named and compared with nothing (1.15.0): a null path ended in a
+# traceback in 1.12.0 Python and was an empty path in 1.13.0. The message says which key and why.
 printf '%s' '{"usedesign_inventory":1,"produced_by":"t","routes":[{"method":"GET","path":null}]}' > "$scratch/nullroute.json"
 config nullroute 'checks: [1]' 'cards:' '  - real/*.op.md' 'inventory: nullroute.json'
-agree 1 nullroute "$scratch/nullroute.config.yaml"; says "wild_endpoint"
+agree 1 nullroute "$scratch/nullroute.config.yaml"; says "inventory_malformed: nullroute.json: /routes/0/path must be string"
+grep -q "wild_endpoint" "$out" && fail "nullroute: a refused inventory must be compared with nothing"
+# A key the schema does not know is named, and half of a surrogate pair, which JSON can write as an
+# escape, is printed alike: Python stopped on it with a traceback until 1.15.0.
+printf '%s' '{"usedesign_inventory":1,"produced_by":"t","handler":1,"routes":[{"method":"GET\ud800","path":"/a"}]}' > "$scratch/halfpair.json"
+config halfpair 'checks: [1]' 'cards:' '  - real/*.op.md' 'inventory: halfpair.json'
+agree 1 halfpair "$scratch/halfpair.config.yaml"; says "/ must NOT have additional properties: \`handler\`"; says "unknown method"
 # Past Python's 4 300 digits an integer is Infinity, as JavaScript holds it, and nesting deeper than
 # 64 levels is not valid YAML: 1.5.0 Python ended both in a traceback with exit 1, and 1.5.1–1.5.2
 # refused the nesting only where each runtime's stack ran out (1.6.0 in the same words in both).
@@ -472,7 +479,7 @@ printf '%s\n' '---' 'id: sample.order.read' 'maturity: implemented' 'interfaces:
   "  astral: { transport: http_rest, method: GET, path: \"/b$grin\" }" "  high: { transport: http_rest, method: GET, path: \"/b$tilde\" }" \
   '---' > "$scratch/routes/p.op.md"
 printf '%s\n' '{"usedesign_inventory": 1, "produced_by": "t", "routes": [' \
-  '{"method": "GET", "path": "/z"}, {"method": "GET", "path": "10"}, {"method": "GET", "path": "9"}, {"method": "GET", "path": "/w"}]}' \
+  '{"method": "GET", "path": "/z"}, {"method": "IPC", "path": "10"}, {"method": "IPC", "path": "9"}, {"method": "GET", "path": "/w"}]}' \
   > "$scratch/routes/routes.json"
 config routes 'checks: [1]' 'cards:' '  - routes/*.op.md' 'inventory: routes/routes.json' \
   'exclude:' '  - { path: /z, reason: r }' '  - { path: "10", reason: r }' '  - { path: "9", reason: r }'
@@ -482,7 +489,7 @@ agree 1 routes "$scratch/routes.config.yaml"; says "interface \`2\` declares htt
 printf '%s\n' '---' 'usedesign_form: 1' 'id: sample.big.panel' 'screen: BigPanel' 'maturity: implemented' \
   'presents:' '  - field_pattern: "row-*"' '    at_least: 20000000000000000000' \
   'controls:' '  - control_pattern: "act-*"' '    at_least: 123456789012345678' '    shown_when: [idle]' '---' > "$scratch/routes/big.contract.md"
-printf '%s\n' '{"usedesign_form_inventory": 1, "produced_by": "t", "forms": [{"screen": "BigPanel", "states": [{"state": "idle",' \
+printf '%s\n' '{"usedesign_form_inventory": 1, "produced_by": "test", "forms": [{"screen": "BigPanel", "states": [{"state": "idle",' \
   '"fields": ["row-1"], "controls": ["act-1"]}]}]}' > "$scratch/routes/forms.json"
 config big 'checks: [5]' 'forms:' '  - routes/*.contract.md' 'form_inventory: routes/forms.json'
 agree 1 big "$scratch/big.config.yaml"; says "at least 20000000000000000000 element(s)"; says "at least 123456789012345680 control(s)"
@@ -491,7 +498,7 @@ agree 1 big "$scratch/big.config.yaml"; says "at least 20000000000000000000 elem
 mkdir -p "$scratch/seed"
 printf '%s\n' '---' 'usedesign_form: 1' 'id: sample.seed.panel' 'screen: SeedPanel' 'maturity: implemented' \
   'presents:' '  - field: a' '---' > "$scratch/seed/seed.contract.md"
-printf '%s\n' '{"usedesign_form_inventory": 1, "produced_by": "t", "forms": [{"screen": "SeedPanel", "states": [{"state": "idle",' \
+printf '%s\n' '{"usedesign_form_inventory": 1, "produced_by": "test", "forms": [{"screen": "SeedPanel", "states": [{"state": "idle",' \
   '"fields": ["a", "zeta", "alpha", "mid", "beta", "omega", "delta", "kappa", "gamma"], "controls": ["z1", "y2", "x3", "w4"]}]}]}' \
   > "$scratch/seed/forms.json"
 config seed 'checks: [5]' 'forms:' '  - seed/*.contract.md' 'form_inventory: seed/forms.json'
