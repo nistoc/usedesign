@@ -8,16 +8,11 @@ expected verdict in them. When the two disagree, one of them is wrong, and which
 
 | Script | What it does | How much |
 |---|---|---|
-| `fields.py` | Takes a small repository both accept and spoils one field of one document at a time: a value of another YAML type in its place, or no field at all. Compares `validate`, `validate --no-schema` and `check`, line for line. Walks every field, so nothing in it is random | 6035 cases |
+| `fields.py` | Takes a small repository both accept and spoils one field of one document at a time: a value of another YAML type in its place, or no field at all. Compares `validate`, `validate --no-schema` and `check`, line for line. Walks every field, so nothing in it is random | 6987 cases |
 | `globs.py` | Grows a random tree of files and expands random patterns over it, as `cards` and `forms` are expanded. The seed is printed; the same seed asks the same questions | 20 seeds, up to 400 patterns each |
 
 Both exit with 1 when an answer differs or an implementation crashes, and with 2 when they could not
 ask: the implementation is not built, or the repository the cases are made of is not accepted.
-
-**Not asked by default: the three inventories** (routes, storage, forms). Neither implementation
-checks the shape of an inventory before it reads one, so a spoiled inventory ends in a crash or in two
-different texts: 519 of 952 cases in 1.14.0. A run that failed on them every time would hide what is
-new. Name the document to ask about it: `python tests/fuzz/fields.py routes`.
 
 ## Running
 

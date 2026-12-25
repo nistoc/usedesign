@@ -1192,3 +1192,58 @@ cases:
     note: >-
       The rule outlived its reason: the card describes a screen now. Left in place it would go on
       saying nobody presses the button.
+
+  # ── Round 39: an inventory is held to its schema before it is compared (§7.8) ─────────────────
+  # `summary` says that nothing was compared: a code alone cannot, since a run that went on would
+  # report the same code and others beside it.
+  - dir: inventory-refused-by-schema
+    check: 1
+    expect: fail
+    codes: [inventory_malformed]
+    summary: { served: 0 }
+    note: >-
+      A path without a slash and a key the schema does not know, in a file that also serves a route
+      no card declares. Until round 39 the slashless path was compared as it stood: one real route
+      was wild and phantom at once. Now the file is refused, and nothing is compared with it.
+  - dir: inventory-unknown-method
+    check: 1
+    expect: fail
+    codes: [inventory_malformed, wild_endpoint]
+    note: >-
+      `TRACE`, a method the format does not know, named as before round 39 — and the comparison goes
+      on, so the route is wild as well. What the checker names in its own words stops nothing.
+  - dir: inventory-time-without-zone
+    check: 1
+    expect: fail
+    codes: [inventory_malformed]
+    summary: { served: 0 }
+    note: >-
+      `produced_at` without `Z` or an offset: a time nobody can place, and not a `date-time` to the
+      schema. An implementation that passes over a format it does not know fails here.
+  - dir: inventory-cut-short
+    check: 1
+    expect: fail
+    codes: [inventory_malformed]
+    summary: { served: 0 }
+    note: >-
+      The file ends in the middle of a route: a producer that stopped while writing. Each runtime
+      used to stop on it with words of its own.
+  - dir: storage-inventory-refused-by-schema
+    check: 4
+    expect: fail
+    codes: [storage_inventory_malformed]
+    absent_warnings: [undescribed_store]
+    summary: { stores: 0 }
+    note: >-
+      `keyed_by` as text instead of a list. One implementation stopped with an error of its runtime,
+      the other compared the key letter by letter.
+  - dir: form-inventory-refused-by-schema
+    check: 5
+    expect: fail
+    codes: [form_inventory_malformed]
+    absent_warnings: [undescribed_element]
+    summary: { contracts: 0 }
+    note: >-
+      One state's `fields` as text instead of a list. One implementation stopped with an error of its
+      runtime; the other read the text letter by letter and reported a field missing from a screen
+      that shows it.
