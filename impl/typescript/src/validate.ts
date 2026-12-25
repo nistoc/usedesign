@@ -33,8 +33,7 @@ const EVIDENCE_FOR: Record<string, string> = {
   in_production: "deployed",
 };
 
-let compiled: ((data: unknown) => boolean) & { errors?: any[] } | null = null;
-let compiledForm: ((data: unknown) => boolean) & { errors?: any[] } | null = null;
+const compiled = new Map<string, ((data: unknown) => boolean) & { errors?: any[] | null }>();
 
 /**
  * Where the published schema is. In the repository it is `schema/` at the root; in a published
@@ -47,39 +46,27 @@ export function schemaPathFor(name = "operation-card.schema.json"): string {
   return existsSync(packaged) ? packaged : join(REPO, "schema", name);
 }
 
-/** Compile the published schema once. */
-function schemaValidator(schemaPath = schemaPathFor()) {
-  if (compiled) return compiled;
-  const ajv = new Ajv2020({ allErrors: true, strict: false });
-  addFormats.default ? addFormats.default(ajv as any) : (addFormats as any)(ajv as any);
-  compiled = ajv.compile(JSON.parse(readFileSync(schemaPath, "utf8"))) as any;
-  return compiled!;
+/** What the published schema `name` says of a document: `<where> <what>`, a line per error. Each schema is compiled once. */
+export function schemaErrors(name: string, data: unknown): string[] {
+  let validator = compiled.get(name);
+  if (!validator) {
+    const ajv = new Ajv2020({ allErrors: true, strict: false });
+    addFormats.default ? addFormats.default(ajv as any) : (addFormats as any)(ajv as any);
+    validator = ajv.compile(JSON.parse(readFileSync(schemaPathFor(name), "utf8")));
+    compiled.set(name, validator);
+  }
+  if (validator(data)) return [];
+  return (validator.errors ?? []).map((error: any) => `${error.instancePath || "/"} ${error.message}`.trim());
 }
 
 /** Validate a card's *form* against the published JSON Schema. */
 export function validateSchema(fm: Card): Finding[] {
-  const validator = schemaValidator();
-  if (validator(fm)) return [];
-  return (validator.errors ?? []).map(
-    (error: any) =>
-      new Finding("schema_violation", `${error.instancePath || "/"} ${error.message}`.trim()),
-  );
+  return schemaErrors("operation-card.schema.json", fm).map((message) => new Finding("schema_violation", message));
 }
 
 /** Validate a form contract against its published JSON Schema. */
 export function validateFormSchema(fm: Card): Finding[] {
-  if (!compiledForm) {
-    const ajv = new Ajv2020({ allErrors: true, strict: false });
-    addFormats.default ? addFormats.default(ajv as any) : (addFormats as any)(ajv as any);
-    compiledForm = ajv.compile(
-      JSON.parse(readFileSync(schemaPathFor("form-contract.schema.json"), "utf8")),
-    ) as any;
-  }
-  if (compiledForm!(fm)) return [];
-  return (compiledForm!.errors ?? []).map(
-    (error: any) =>
-      new Finding("schema_violation", `${error.instancePath || "/"} ${error.message}`.trim()),
-  );
+  return schemaErrors("form-contract.schema.json", fm).map((message) => new Finding("schema_violation", message));
 }
 
 /**

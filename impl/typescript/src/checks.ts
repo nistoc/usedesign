@@ -17,7 +17,7 @@ import {
   Card, Config, Finding, expandGlobs, globMatches, isDirectory, isMap, list, loadCardFiles, map, maps, readDocument, refuseTwins, text,
   texts, whyUnreadable,
 } from "./core.js";
-import { CallGroup, callGroups, chainOf, inStates, screenOfCard, unprovenSteps } from "./validate.js";
+import { CallGroup, callGroups, chainOf, inStates, schemaErrors, screenOfCard, unprovenSteps } from "./validate.js";
 
 /**
  * Round 37: `IPC` is the method of a command — what a window calls in the process beside it, in a
@@ -121,9 +121,106 @@ function byKey(declared: Map<string, string[]>): [string, string[]][] {
 }
 
 interface Route {
-  method?: string;
-  path?: string;
+  method: string;
+  path: string;
   source?: string;
+}
+
+/** One of the three inventories: how its finding codes start, the key that says what the file is, the list it holds. */
+interface Inventory {
+  prefix: string;
+  marker: string;
+  items: string;
+  schema: string;
+  /** What an empty list is a sign of; for the forms it is a sign of nothing. */
+  empty?: string;
+}
+
+const ROUTES: Inventory = {
+  prefix: "inventory",
+  marker: "usedesign_inventory",
+  items: "routes",
+  schema: "route-inventory.schema.json",
+  empty: "no routes — almost always a failed dump rather than an application with no routes",
+};
+const STORES: Inventory = {
+  prefix: "storage_inventory",
+  marker: "usedesign_storage_inventory",
+  items: "stores",
+  schema: "storage-inventory.schema.json",
+  empty: "no stores — almost always a failed dump rather than a system without storage",
+};
+const FORMS: Inventory = {
+  prefix: "form_inventory",
+  marker: "usedesign_form_inventory",
+  items: "forms",
+  schema: "form-inventory.schema.json",
+};
+const RECORDED_CALLS = /^\/forms\/[0-9]+\/states\/[0-9]+\/calls[/ ]/;
+
+/**
+ * The inventory at `location` and what is wrong with it; `null` when nothing can be compared with it.
+ *
+ * Round 39: a file the published schema refuses was read as if it had been accepted. Of 952 such
+ * files — one field spoiled at a time — 519 ended in a crash, or in one answer here and another in
+ * the Python prototype. What this function names in its own words — no marker, no origin, an empty
+ * list, an unknown method — is said as before, and the comparison goes on. Anything else is said in
+ * the words of the schema, and nothing is compared with such a file.
+ */
+function readInventory(kind: Inventory, base: string, location: string): { data: any | null; findings: Finding[] } {
+  const { prefix, marker, items, schema, empty } = kind;
+  // A path in the config is read from the config's directory, and an absolute one is that path, as
+  // in the Python prototype; 1.5.2 joined an absolute path under the directory (1.6.0). So are the
+  // test report and `code_root`.
+  const path = resolve(base, location);
+  if (!existsSync(path)) return { data: null, findings: [new Finding(`${prefix}_missing`, `${location} does not exist`)] };
+  const why = whyUnreadable(path);
+  if (why) return { data: null, findings: [new Finding(`${prefix}_missing`, `${location} cannot be read: ${why}`)] };
+
+  const findings: Finding[] = [];
+  const malformed = (message: string) => findings.push(new Finding(`${prefix}_malformed`, `${location}: ${message}`));
+
+  let data: any;
+  try {
+    data = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    malformed("not valid JSON — a run that stopped while writing it leaves such a file");
+    return { data: null, findings };
+  }
+
+  // What is said here is put right in a copy, so that the schema does not say it again.
+  const rest = structuredClone(data);
+  if (isMap(data)) {
+    if (data[marker] !== 1) {
+      malformed(`missing \`${marker}: 1\``);
+      rest[marker] = 1;
+    }
+    if ((data["produced_by"] ?? "") === "") {
+      malformed("missing `produced_by`");
+      rest["produced_by"] = "nobody said";
+    }
+    const listed = data[items] ?? [];
+    if (empty && Array.isArray(listed) && listed.length === 0) {
+      findings.push(new Finding(`${prefix}_empty`, `${location}: ${empty}`));
+      rest[items] = kind === ROUTES ? [{ method: "GET", path: "/" }] : [];
+    }
+    if (kind === ROUTES && Array.isArray(rest[items])) {
+      for (const entry of rest[items]) {
+        if (!isMap(entry) || typeof entry["method"] !== "string" || METHODS.includes(entry["method"])) continue;
+        malformed(`unknown method \`${entry["method"]}\``);
+        entry["method"] = "IPC"; // the one method whose path the schema leaves alone
+      }
+    }
+  }
+
+  const refused = schemaErrors(schema, rest);
+  // `calls` written wrongly is named control by control and left out alone (round 33), unless
+  // something else is wrong too.
+  if (refused.some((message) => !RECORDED_CALLS.test(message))) {
+    refused.forEach(malformed);
+    return { data: null, findings };
+  }
+  return { data, findings };
 }
 
 function loadInventory(config: Config, base: string): { routes: Route[]; findings: Finding[]; producedBy: string } {
@@ -136,33 +233,8 @@ function loadInventory(config: Config, base: string): { routes: Route[]; finding
     };
   }
 
-  // A path in the config is read from the config's directory, and an absolute one is that path, as
-  // in the Python prototype; 1.5.2 joined an absolute path under the directory (1.6.0). So are the
-  // test report, `code_root` and the storage and form inventories.
-  const path = resolve(base, location);
-  if (!existsSync(path)) {
-    return { routes: [], findings: [new Finding("inventory_missing", `${location} does not exist`)], producedBy: "" };
-  }
-
-  const data = JSON.parse(readFileSync(path, "utf8"));
-  const findings: Finding[] = [];
-  if (data.usedesign_inventory !== 1) {
-    findings.push(new Finding("inventory_malformed", `${location}: missing \`usedesign_inventory: 1\``));
-  }
-  if (!data.produced_by) findings.push(new Finding("inventory_malformed", `${location}: missing \`produced_by\``));
-
-  const routes: Route[] = data.routes ?? [];
-  if (routes.length === 0) {
-    findings.push(
-      new Finding("inventory_empty", `${location}: no routes — almost always a failed dump rather than an application with no routes`),
-    );
-  }
-  for (const entry of routes) {
-    if (!METHODS.includes(String(entry.method))) {
-      findings.push(new Finding("inventory_malformed", `${location}: unknown method \`${entry.method}\``));
-    }
-  }
-  return { routes, findings, producedBy: data.produced_by ?? "" };
+  const { data, findings } = readInventory(ROUTES, base, location);
+  return { routes: data?.routes ?? [], findings, producedBy: data?.produced_by ?? "" };
 }
 
 /** The rule that hides this route, by the glob of a `cards:` segment (1.5.1), or -1. */
@@ -188,7 +260,7 @@ export function checkRoutes(config: Config, base: string): CheckResult {
   const hidden = new Map<number, number>();
 
   for (const entry of routes) {
-    const key = normalise(entry.method ?? "", entry.path ?? "");
+    const key = normalise(entry.method, entry.path);
     const [method = "", shape = ""] = [key.slice(0, key.indexOf(" ")), key.slice(key.indexOf(" ") + 1)];
     const rule = excludedBy(config, method, shape);
     if (rule !== -1) {
@@ -735,7 +807,6 @@ export function checkMaturity(config: Config, base: string, today = new Date()):
 // `fields_touched` check would be a promise the storage cannot keep. A check that cannot fail is
 // not a check.
 export function checkStorage(config: Config, base: string): CheckResult {
-  const findings: Finding[] = [];
   const location = (config as any).storage_inventory as string | undefined;
 
   if (!location) {
@@ -750,26 +821,9 @@ export function checkStorage(config: Config, base: string): CheckResult {
     };
   }
 
-  const path = resolve(base, location);
-  if (!existsSync(path)) {
-    return {
-      findings: [new Finding("storage_inventory_missing", `${location} does not exist`)],
-      summary: { stores: 0, claims: 0, produced_by: "", touched: 0 },
-    };
-  }
-
-  const data = JSON.parse(readFileSync(path, "utf8"));
-  if (data.usedesign_storage_inventory !== 1) {
-    findings.push(new Finding("storage_inventory_malformed", `${location}: missing \`usedesign_storage_inventory: 1\``));
-  }
-  if (!data.produced_by) findings.push(new Finding("storage_inventory_malformed", `${location}: missing \`produced_by\``));
-
+  const { data, findings } = readInventory(STORES, base, location);
+  if (!data) return { findings, summary: { stores: 0, claims: 0, produced_by: "", touched: 0 } };
   const stores: any[] = data.stores ?? [];
-  if (stores.length === 0) {
-    findings.push(
-      new Finding("storage_inventory_empty", `${location}: no stores — almost always a failed dump rather than a system without storage`),
-    );
-  }
 
   const { cards, findings: cardFindings } = loadCardFiles(config, base);
   findings.push(...cardFindings);
@@ -1121,7 +1175,6 @@ const DIFFERING = new Set([
 ]);
 
 export function checkForm(config: Config, base: string): CheckResult {
-  const findings: Finding[] = [];
   const patterns = ((config as any).forms as string[] | undefined) ?? [];
   const location = (config as any).form_inventory as string | undefined;
   const empty = { contracts: 0, screens: 0, produced_by: "" };
@@ -1138,16 +1191,8 @@ export function checkForm(config: Config, base: string): CheckResult {
       summary: empty,
     };
   }
-  const inventoryPath = resolve(base, location);
-  if (!existsSync(inventoryPath)) {
-    return { findings: [new Finding("form_inventory_missing", `${location} does not exist`)], summary: empty };
-  }
-
-  const data = JSON.parse(readFileSync(inventoryPath, "utf8"));
-  if (data.usedesign_form_inventory !== 1) {
-    findings.push(new Finding("form_inventory_malformed", `${location}: missing \`usedesign_form_inventory: 1\``));
-  }
-  if (!data.produced_by) findings.push(new Finding("form_inventory_malformed", `${location}: missing \`produced_by\``));
+  const { data, findings } = readInventory(FORMS, base, location);
+  if (!data) return { findings, summary: empty };
 
   type RenderedState = {
     fields: Set<string>;

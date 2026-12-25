@@ -1,4 +1,5 @@
-"""The JSON Schema layer of `validate`, as the TypeScript twin runs it (1.4.3).
+"""The JSON Schema layer of `validate`, and since 1.15.0 of the inventories `check` reads, as the
+TypeScript twin runs it (1.4.3).
 
 The twin validates a card's front matter against `schema/` with Ajv — draft 2020-12, every error
 reported — before its own rules; this prototype did not, and a card the schema refuses, an id that
@@ -90,6 +91,9 @@ LIMITS = {  # keyword: (what holds, whether a value breaks it)
 }
 DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 _DATE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})\Z")
+_TIME = re.compile(r"([0-9]{2}):([0-9]{2}):([0-9]{2}(?:\.[0-9]+)?)(?:[zZ]|([+-])([0-9]{2})(?::?([0-9]{2}))?)\Z")
+# `/t|\s/i` there: JavaScript's `\s`, spelled out, since Python's has other characters in it.
+_DATE_TIME_SEPARATOR = re.compile("[tT\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]")
 _INDEX = re.compile(r"0|[1-9][0-9]*")
 _schemas: dict = {}
 _patterns: dict = {}
@@ -121,7 +125,7 @@ def _refuse_unknown(schema, where: str) -> None:
         elif key in ("anyOf", "oneOf", "allOf"):
             for index, sub in enumerate(value):
                 _refuse_unknown(sub, f"{where}/{key}/{index}")
-        elif key == "format" and value != "date":
+        elif key == "format" and value not in FORMATS:
             raise SchemaRefused(f"{where}: format `{value}` is not implemented")
         elif key == "pattern":
             _regex(value)
@@ -293,16 +297,44 @@ def _pattern(schema, data, path, out):
         out.append((path, f'must match pattern "{schema["pattern"]}"'))
 
 
+def _is_date(text: str) -> bool:
+    match = _DATE.match(text)
+    if not match:
+        return False
+    year, month, day = map(int, match.groups())
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    return 1 <= month <= 12 and 1 <= day <= (29 if month == 2 and leap else DAYS[month])
+
+
+def _is_time(text: str) -> bool:
+    """A time with its zone, `Z` or an offset, and the leap second where UTC has one."""
+    match = _TIME.match(text)
+    if not match:
+        return False
+    hour, minute, second = int(match[1]), int(match[2]), float(match[3])
+    zone_hour, zone_minute = int(match[5] or 0), int(match[6] or 0)
+    if zone_hour > 23 or zone_minute > 59:
+        return False
+    if hour <= 23 and minute <= 59 and second < 60:
+        return True
+    sign = -1 if match[4] == "-" else 1
+    utc_minute = minute - zone_minute * sign
+    utc_hour = hour - zone_hour * sign - (1 if utc_minute < 0 else 0)
+    return utc_hour in (23, -1) and utc_minute in (59, -1) and second < 61
+
+
+def _is_date_time(text: str) -> bool:
+    parts = _DATE_TIME_SEPARATOR.split(text)
+    return len(parts) == 2 and _is_date(parts[0]) and _is_time(parts[1])
+
+
+FORMATS = {"date": _is_date, "date-time": _is_date_time}
+
+
 def _format(schema, data, path, out):
-    if not isinstance(data, str):
-        return  # `date` is a format of strings; Ajv leaves numbers to it alone
-    match = _DATE.match(data)
-    if match:
-        year, month, day = map(int, match.groups())
-        leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
-        if 1 <= month <= 12 and 1 <= day <= (29 if month == 2 and leap else DAYS[month]):
-            return
-    out.append((path, f'must match format "{schema["format"]}"'))
+    # A format of strings; Ajv leaves numbers to it alone.
+    if isinstance(data, str) and not FORMATS[schema["format"]](data):
+        out.append((path, f'must match format "{schema["format"]}"'))
 
 
 def _items(schema, data, path, out):

@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import re
@@ -329,6 +330,77 @@ def by_key(declared: dict) -> list:
     return sorted(declared.items(), key=lambda item: utf16_order(f"{item[0][0]} {item[0][1]}"))
 
 
+# The three inventories: the start of their finding codes, the key that says what the file is, the
+# list it holds, and what an empty list is a sign of. Each has a published schema.
+ROUTES = ("inventory", "usedesign_inventory", "routes", "route-inventory.schema.json",
+          "no routes — almost always a failed dump rather than an application with no routes")
+STORES = ("storage_inventory", "usedesign_storage_inventory", "stores", "storage-inventory.schema.json",
+          "no stores — almost always a failed dump rather than a system without storage")
+FORMS = ("form_inventory", "usedesign_form_inventory", "forms", "form-inventory.schema.json", "")
+RECORDED_CALLS = re.compile(r"/forms/[0-9]+/states/[0-9]+/calls[/ ]")
+
+
+def _refuse_constant(name: str):
+    raise ValueError(f"`{name}` is not JSON")  # NaN and Infinity, which JSON.parse refuses
+
+
+def read_inventory(kind: tuple, base: str, location: str) -> tuple[dict | None, list[Finding]]:
+    """The inventory at `location` and what is wrong with it; None when nothing can be compared with
+    it. See the TypeScript twin.
+
+    Round 39: a file the published schema refuses was read as if it had been accepted, and ended in
+    a traceback or in two different answers. What this function names in its own words — no marker,
+    no origin, an empty list, an unknown method — is said as before, and the comparison goes on.
+    Anything else is said in the words of the schema, and nothing is compared with such a file."""
+    prefix, marker, items, schema, empty = kind
+    path = os.path.join(base, location)
+    if not os.path.exists(path):
+        return None, [Finding(f"{prefix}_missing", f"{location} does not exist")]
+    why = why_unreadable(path)
+    if why:
+        return None, [Finding(f"{prefix}_missing", f"{location} cannot be read: {why}")]
+
+    findings: list[Finding] = []
+
+    def malformed(message: str) -> None:
+        findings.append(Finding(f"{prefix}_malformed", f"{location}: {message}"))
+
+    with open(path, encoding="utf-8-sig", errors="replace", newline="") as handle:
+        content = handle.read()
+    try:
+        data = json.loads(content, parse_constant=_refuse_constant)
+    except ValueError:
+        malformed("not valid JSON — a run that stopped while writing it leaves such a file")
+        return None, findings
+
+    # What is said here is put right in a copy, so that the schema does not say it again.
+    rest = copy.deepcopy(data)
+    if isinstance(data, dict):
+        if not json_schema._equal(data.get(marker), 1):  # `true` is not 1 there
+            malformed(f"missing `{marker}: 1`")
+            rest[marker] = 1
+        if data.get("produced_by") in (None, ""):
+            malformed("missing `produced_by`")
+            rest["produced_by"] = "nobody said"
+        if empty and data.get(items) in (None, []):
+            findings.append(Finding(f"{prefix}_empty", f"{location}: {empty}"))
+            rest[items] = [{"method": "GET", "path": "/"}] if kind is ROUTES else []
+        if kind is ROUTES:
+            for entry in rest[items] if isinstance(rest.get(items), list) else []:
+                if isinstance(entry, dict) and isinstance(entry.get("method"), str) and entry["method"] not in METHODS:
+                    malformed(f"unknown method `{entry['method']}`")
+                    entry["method"] = "IPC"  # the one method whose path the schema leaves alone
+
+    refused = json_schema.messages(schema, rest)
+    # `calls` written wrongly is named control by control and left out alone (round 33), unless
+    # something else is wrong too.
+    if any(not RECORDED_CALLS.match(message) for message in refused):
+        for message in refused:
+            malformed(message)
+        return None, findings
+    return data, findings
+
+
 def load_inventory(config: dict, base: str) -> tuple[list[dict], list[Finding], str]:
     location = config.get("inventory")
     if not location:
@@ -336,30 +408,10 @@ def load_inventory(config: dict, base: str) -> tuple[list[dict], list[Finding], 
             "inventory_missing",
             "no `inventory` in the config — check 1 cannot run and is NOT considered passed")], ""
 
-    path = os.path.join(base, location)
-    if not os.path.exists(path):
-        return [], [Finding("inventory_missing", f"{location} does not exist")], ""
-
-    with open(path, encoding="utf-8") as handle:
-        data = json.load(handle)
-
-    findings: list[Finding] = []
-    if data.get("usedesign_inventory") != 1:
-        findings.append(Finding("inventory_malformed", f"{location}: missing `usedesign_inventory: 1`"))
-    if not data.get("produced_by"):
-        findings.append(Finding("inventory_malformed", f"{location}: missing `produced_by`"))
-
-    routes = data.get("routes") or []
-    if not routes:
-        findings.append(Finding(
-            "inventory_empty",
-            f"{location}: no routes — almost always a failed dump rather than an "
-            "application with no routes"))
-    for entry in routes:
-        if entry.get("method") not in METHODS:
-            findings.append(Finding(
-                "inventory_malformed", f"{location}: unknown method `{entry.get('method')}`"))
-    return routes, findings, data.get("produced_by", "")
+    data, findings = read_inventory(ROUTES, base, location)
+    if data is None:
+        return [], findings, ""
+    return data.get("routes") or [], findings, data.get("produced_by") or ""
 
 
 def excluded_by(config: dict, method: str, shape: str):
@@ -385,8 +437,7 @@ def check(config: dict, base: str) -> tuple[list[Finding], dict]:
     hidden: dict[int, int] = {}
 
     for entry in routes:
-        # A `null` is an absent key, as the reference reads it (1.13.0): it ended in a traceback here.
-        method, shape = normalise(*("" if entry.get(key) is None else entry[key] for key in ("method", "path")))
+        method, shape = normalise(entry["method"], entry["path"])
         rule = excluded_by(config, method, shape)
         if rule is not None:
             index = (config.get("exclude") or []).index(rule)
@@ -974,25 +1025,10 @@ def check_storage(config: dict, base: str) -> tuple[list[Finding], dict]:
                          "no `storage_inventory` in the config — check 4 cannot run and is NOT "
                          "considered passed")], empty)
 
-    path = os.path.join(base, location)
-    if not os.path.exists(path):
-        return ([Finding("storage_inventory_missing", f"{location} does not exist")], empty)
-
-    with open(path, encoding="utf-8") as handle:
-        data = json.load(handle)
-
-    findings: list[Finding] = []
-    if data.get("usedesign_storage_inventory") != 1:
-        findings.append(Finding("storage_inventory_malformed",
-                                f"{location}: missing `usedesign_storage_inventory: 1`"))
-    if not data.get("produced_by"):
-        findings.append(Finding("storage_inventory_malformed", f"{location}: missing `produced_by`"))
-
+    data, findings = read_inventory(STORES, base, location)
+    if data is None:
+        return findings, empty
     stores = data.get("stores") or []
-    if not stores:
-        findings.append(Finding("storage_inventory_empty",
-                                f"{location}: no stores — almost always a failed dump rather than "
-                                "a system without storage"))
 
     cards, card_findings = load_card_files(config, base)
     findings += card_findings
@@ -1044,7 +1080,7 @@ def check_storage(config: dict, base: str) -> tuple[list[Finding], dict]:
                 f"{store.get('name')} exists but no card says anything about it", "warning"))
 
     return findings, {"stores": len(stores), "claims": claims, "touched": len(touched),
-                      "produced_by": data.get("produced_by", "")}
+                      "produced_by": data.get("produced_by") or ""}
 
 
 # The card-only half of the controls rule: every operation of a `calls` chain is described by a
@@ -1253,19 +1289,9 @@ def check_form(config: dict, base: str) -> tuple[list[Finding], dict]:
         return ([Finding("form_inventory_missing",
                          "no `form_inventory` in the config — check 5 cannot run and is NOT "
                          "considered passed")], empty)
-    inventory_path = os.path.join(base, location)
-    if not os.path.exists(inventory_path):
-        return ([Finding("form_inventory_missing", f"{location} does not exist")], empty)
-
-    with open(inventory_path, encoding="utf-8") as handle:
-        data = json.load(handle)
-
-    findings: list[Finding] = []
-    if data.get("usedesign_form_inventory") != 1:
-        findings.append(Finding("form_inventory_malformed",
-                                f"{location}: missing `usedesign_form_inventory: 1`"))
-    if not data.get("produced_by"):
-        findings.append(Finding("form_inventory_malformed", f"{location}: missing `produced_by`"))
+    data, findings = read_inventory(FORMS, base, location)
+    if data is None:
+        return findings, empty
 
     # Names in the order the inventory gives them, as the twin's Set keeps them (1.5.1): a set here
     # put the undescribed elements of one screen in an order PYTHONHASHSEED chose, run by run.
@@ -1570,7 +1596,7 @@ def check_form(config: dict, base: str) -> tuple[list[Finding], dict]:
                       "calls_comparable": bool(card_by_id),
                       "unrendered": sum(1 for f in findings if f.code in UNRENDERED),
                       "differing": sum(1 for f in findings if f.code in DIFFERING),
-                      "produced_by": data.get("produced_by", "")}
+                      "produced_by": data.get("produced_by") or ""}
 
 
 # ─────────────────────────────── check 6 — a screen or a reason ─────────────────────────────────
