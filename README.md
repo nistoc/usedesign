@@ -84,7 +84,7 @@ which is exactly why migrations end up orphaned everywhere else.
 
 ## Status
 
-**The format is SPEC v1.14; the tools are 1.14.0.** Since v1.0, declared 13 September 2026, the
+**The format is SPEC v1.15; the tools are 1.15.0.** Since v1.0, declared 13 September 2026, the
 format has been under one promise: the required keys of a card are frozen, so a card with zero
 errors under 1.0 has zero errors under every 1.x — the promise covers the keys a version defines
 ([SPEC §8](SPEC.md)). A round adds optional fields, optional artifact
@@ -106,16 +106,17 @@ that the screen keeps silent about an outcome on purpose, and why. v1.13 lets a 
 element that is there only sometimes and say what a button calls state by state, describes a
 window that has no HTTP behind it, and adds a sixth check: an operation has a described screen
 or a stated reason to have none. v1.14 names a value YAML cut at ` #517`, where the rest of the
-sentence is lost before any rule reads it. The package is published to npm with build provenance.
+sentence is lost before any rule reads it. v1.15 holds the three inventories to their schemas before
+anything is compared with them. The package is published to npm with build provenance.
 
-Thirty-eight rounds of hardening stand behind it, fourteen of them driven by a pilot on a real product
+Thirty-nine rounds of hardening stand behind it, fourteen of them driven by a pilot on a real product
 and one by a desktop application. The
 format was hardened by writing cards for real operations of production systems — each line from a
 measurement of the code, not from memory — and recording where it broke. The criterion for v1.0
 was never "no more breakage", because untouched ground always breaks something, but *a round that
 changes only optional fields, never required ones* — and it held from round 8 to round 24,
 seventeen consecutive rounds on three stacks. Round 25 changed nothing in the format; rounds
-26–38 ran under the promise. The
+26–39 ran under the promise. The
 round-by-round record is [SPEC §8](SPEC.md); what each release changed is in
 [CHANGELOG.md](CHANGELOG.md).
 
@@ -141,7 +142,7 @@ else. See [SPEC §8.0](SPEC.md).
 | [SPEC.md](SPEC.md) | The format: fields, rules, and why each exists |
 | [schema/](schema/) | Six JSON Schemas: the card's front matter, the form contract, the config file, and the three inventories a producer writes for checks 1, 4 and 5 |
 | [examples/](examples/) | Five cards over a fictional library system |
-| [tests/conformance/](tests/conformance/) | Shared corpus every implementation must pass — 155 card-and-contract cases and 128 repository cases |
+| [tests/conformance/](tests/conformance/) | Shared corpus every implementation must pass — 155 card-and-contract cases and 134 repository cases |
 | [tests/fixtures/](tests/fixtures/) | `library-service`, a deliberately rotten repository that `check` must keep failing on, and `validate-cli`, command-line cases both implementations must answer alike |
 | [tests/fuzz/](tests/fuzz/) | Documents spoiled one field at a time and random file patterns: do the two implementations answer alike? Run by hand, from Actions |
 | [design/](design/) | Design notes — questions worked out before they were specified |
@@ -168,7 +169,7 @@ enshrining one tool's bugs.
 The reference implementation is [TypeScript](impl/typescript/), chosen for reasons set out in
 [impl/](impl/) rather than by default. It validates cards and form contracts against the schemas
 and the cross-card rules, runs the six checks, and passes both corpora — **155 / 155 card and
-contract cases and 128 / 128 repository cases**.
+contract cases and 134 / 134 repository cases**.
 
 ```bash
 npx usedesign check usedesign.config.yaml
@@ -189,7 +190,7 @@ CI runs both and diffs what they report about the same repository.
 
 - [x] Specification and schema
 - [x] Worked examples
-- [x] Conformance corpus — 155 card-and-contract cases and 128 repository cases, verdicts, codes
+- [x] Conformance corpus — 155 card-and-contract cases and 134 repository cases, verdicts, codes
       **and warnings**
 - [x] Check 1 designed and prototyped — [route inventory](schema/route-inventory.schema.json),
       path normalisation, exclusions that report what they hid
@@ -209,7 +210,7 @@ CI runs both and diffs what they report about the same repository.
       describe a family of elements by a pattern, and map screen states onto data states
 - [x] Check 6 — a screen or a reason: every operation has a described screen, or a rule in the
       config says why it has none; warnings only, turned on by `no_screen:` (SPEC §7.7)
-- [x] `usedesign check` — the six checks, holding the 128-case repository corpus; a repository
+- [x] `usedesign check` — the six checks, holding the 134-case repository corpus; a repository
       declares which checks apply to it (`checks: [5]`, SPEC §7.6)
 - [x] `usedesign scaffold` — a draft card per undescribed route, read from the application's own
       OpenAPI. Every draft fails validation on purpose, until a person fills it in: a shell that

@@ -13,7 +13,7 @@ a day.
 
 ## 1.15.0
 
-*Not released yet · SPEC v1.15 — round 39: an inventory nobody held to its schema*
+*2026-12-25 · SPEC v1.15 — round 39: an inventory nobody held to its schema*
 
 Changed:
 
